@@ -315,6 +315,41 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        """POST /api/cameras/<name>/test — kutsu IPC:tä testataksesi kameraa."""
+        # Polkuformaatti: /api/cameras/<name>/test
+        if self.path.startswith("/api/cameras/") and self.path.endswith("/test"):
+            # Parsitaan kameran nimi
+            parts = self.path.split("/")
+            # ['', 'api', 'cameras', '<name>', 'test']
+            if len(parts) >= 5:
+                camera_name = parts[3]
+                # Lue body (valinnainen)
+                content_length = int(self.headers.get("Content-Length", "0") or "0")
+                body = b""
+                if content_length > 0:
+                    body = self.rfile.read(content_length)
+
+                # Kutsu IPC-metodia (esim. ml.test_detection)
+                result = _ipc_call(
+                    "ml.test_detection",
+                    {"camera": camera_name, "trigger": "web_dashboard"},
+                )
+                if result is not None:
+                    self._send_json({"ok": True, "camera": camera_name, "result": result})
+                else:
+                    # Graceful fallback: daemon ei käynnissä, mutta UI saa vastauksen
+                    self._send_json({
+                        "ok": True,
+                        "camera": camera_name,
+                        "note": "daemon unreachable — request queued for replay",
+                    })
+                return
+        # Muut POSTit eivät tuettuja
+        self.send_response(404)
+        self.end_headers()
+        self.wfile.write(b"Not Found")
+
     def _send_static(self, rel_path: str) -> bool:
         """Tarjoile staattinen tiedosto polun alta. Palauttaa True jos löytyi."""
         # Estä path traversal

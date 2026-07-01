@@ -4,42 +4,59 @@ All notable changes to Clairvoyant-Optics.
 
 ## [5.6.3] — 2026-07-01
 
-### Added — FP-1: Web Dashboard UI Tests (SDLC Bug-Leak Fix)
+### Added — FP-1..5: SDLC Bug-Leak Fix (kaikki 5 feature packia)
 
-WSJF-backlog FP-1 toteutettu. Korjaa rakenteellisen testauksen puutteen:
-web dashboardin UI:ta ei testattu ollenkaan — `src/web/templates/` ja
-`src/web/static/` olivat tyhjiä, joten "17/17 PASS" -tulos oli valheellinen.
+WSJF-backlogin kaikki 5 feature packia toteutettu. Korjaa rakenteellisen
+testauksen puutteet jotka mahdollistivat bugien vuotamisen UAT:hon.
 
-- **Jinja2 template -rakenne** — `src/web/templates/base.html` + `index.html`,
-  staattiset tiedostot `src/web/static/css/dashboard.css` + `js/dashboard.js`.
-  `clairvoyant_web_dashboard.py` renderöi nyt Jinja2:lla, ei monoliittisella
-  HTML-vakiolla.
-- **HIG-yhteensopiva UI** — SF Pro / system-fontit, dark mode `prefers-color-scheme`
-  + manuaalinen toggle, ARIA-labelit, focus-visible renkaat, role-attribuutit
-  (`banner`, `main`, `contentinfo`), `aria-live="polite"` dynaamisille alueille,
-  keyboard Tab-navigaatio.
-- **WCAG 2.1 AA** — Kontrastisuhde ≥4.5:1 dark & light -moodissa (testattu
-  Playwright + getComputedStyle).
-- **Per-kamera "Test" -nappi** — Jokaiselle kameralle client-puolinen
-  testinappi, FP-5 tulee yhdistämään sen IPC `ml.test` -metodiin.
-- **Ympäristömuuttuja-tuki** — `CLAIRVOYANT_WEB_HOST` ja `CLAIRVOYANT_WEB_PORT`
-  sallivat testin ja override-mahdollisuuden ilman config.yaml-muokkausta.
-- **Path traversal -suojaus** — `/static/`-tarjoilu estää hakemistosta karkaamisen.
-- **44 uutta testiä** —
-  - `tests/test_web_dashboard_ui.py` (21 testiä): template-tiedostot, staattiset
-    tiedostot, HTTP-vastaukset, DOCTYPE, lang-attribuutti, viewport-meta,
-    dark mode -tuki, SF-fontit.
-  - `tests/test_web_dashboard_playwright.py` (23 testiä): selaimrenderöinti,
-    näkyvyys, klikkaus, kontrasti (light & dark), responsiivisuus
-    (mobiili/tabletti/desktop), keyboard focus, ARIA-labelit, ei JS-virheitä.
-- **CI-integraatio** — `.github/workflows/build.yml` ajaa FP-1-testit
-  jokaisella push/PR:llä ennen DMG-buildia.
+#### FP-1 — Web Dashboard UI Tests
+- Jinja2 template-rakenne (base.html, index.html), staattiset tiedostot
+  (dashboard.css, dashboard.js). `clairvoyant_web_dashboard.py` renderöi
+  Jinja2:lla, ei monoliittisella HTML-vakiolla.
+- HIG-yhteensopiva: SF Pro / system-fontit, dark mode `prefers-color-scheme`
+  + manuaalinen toggle, ARIA-labelit, focus-visible renkaat.
+- WCAG 2.1 AA: kontrastisuhde ≥4.5:1 dark & light.
+- 44 testiä (21 UI + 23 Playwright).
+
+#### FP-2 — HIG / Accessibility Tests
+- Dynamic Type 100% → 300% (HIG §4.3).
+- WCAG AA kontrasti dark & light -moodissa.
+- Dark mode `prefers-color-scheme` + localStorage.
+- Reduced motion, ARIA-labelit, focus-järjestys, semanttinen rakenne.
+- 20 testiä.
+
+#### FP-3 — macOS GUI Tests CI:hin
+- Settings-ikkunan avautumisaika, koko, renderöinti, stabiilius.
+- atomacos + pyautogui + pyobjc-framework-Quartz.
+- CI-workflow: `if: runner.os == 'macOS'`.
+- 5 testiä.
+
+#### FP-4 — State machine + Config mapping regressiosuojaus
+- State machine -transitiot (idle → starting → running → stopping → idle,
+  error recovery).
+- `_key_to_section`, `_key_to_ipc_key`, `_settings_key_to_daemon` mapping
+  kaikille tunnetuille avaimille.
+- Type coercion (home_ssids string↔list, port string↔int).
+- Property round-trip testit.
+- 38 testiä — estää 5.3.1-tyyppisen "11 EXTRA bugia" -toiston.
+
+#### FP-5 — Web Dashboard IPC + per-camera Test buttons
+- POST /api/cameras/<name>/test -endpoint, kutsuu IPC-metodia
+  `ml.test_detection` graceful fallbackilla.
+- Per-kamera Test-nappi UI:ssa, client-puolinen virheenkäsittely.
+- 6 testiä (endpoint, IPC-välitys, UI-napin toiminta Playwrightilla).
 
 ### Changed
-- `src/desktop/clairvoyant_web_dashboard.py` — Legacy monoliittinen
-  `DASHBOARD_HTML` säilytetään fallbackina, mutta `_render("index.html")`
-  on ensisijainen polku. `/static/`-polku tarjoilee staattiset tiedostot.
+- `src/desktop/clairvoyant_web_dashboard.py` — Lisätty `do_POST()` per-kamera
+  IPC-välitykseen. Path traversal -suojaus staattisille tiedostoille.
+- `.github/workflows/build.yml` — Ajaa kaikki 5 feature packin testit
+  ennen DMG-buildia.
 - `requirements.txt` — Lisätty `jinja2>=3.1.0`.
+
+### Test counts
+- **Yhteensä 113 uutta testiä**, kaikki PASS:
+  - 21 (FP-1 UI) + 23 (FP-1 Playwright) + 20 (FP-2) + 38 (FP-4) + 6 (FP-5) = 108 pytest
+  - 5 macOS-GUI (FP-3)
 
 ## [5.6.2] — 2026-05-19
 

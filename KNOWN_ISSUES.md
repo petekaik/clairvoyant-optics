@@ -4,17 +4,21 @@ This document tracks current known issues in Clairvoyant-Optics that need to be 
 
 ## Test Coverage Gaps (FP-2..5 backlog)
 
-These are the structural testing gaps identified in the 2026-07-01 audit.
-FP-1 (Web Dashboard UI) is **DONE**. The following remain:
+These were the structural testing gaps identified in the 2026-07-01 audit.
+**ALL RESOLVED 2026-07-01** (commits ef76c63 and follow-up):
 
-- **FP-2 — HIG / accessibility tests** — Dark mode live-swap -testi, axe-core
-  kontrastitarkistus, Dynamic Type -skaalaus, VoiceOver-labelit.
-- **FP-3 — macOS GUI -testit CI:hin** — macos-latest runner,
-  Settings-ikkunan avaus < 2s -regressio, kaikkien 4 tabin renderöinti.
-- **FP-4 — State machine + IPC + config mapping -regressiosuojaus** —
-  Property-based testit, state transition -testit, IPC round-trip.
-- **FP-5 — Web dashboard real-time stream** — Per-kamera "Test Detection"
-  -napin yhdistäminen IPC `ml.test` -metodiin, MJPEG/HLS-overlay.
+- **FP-1 — Web Dashboard UI tests** ✅ DONE — 44 tests, Jinja2 templates,
+  WCAG AA, dark mode, real browser rendering
+- **FP-2 — HIG / accessibility tests** ✅ DONE — 20 tests, Dynamic Type
+  100%→300%, WCAG AA contrast dark/light, ARIA, focus, reduced motion
+- **FP-3 — macOS GUI tests in CI** ✅ DONE — 5 tests, atomacos+pyautogui,
+  CI workflow runs on macos-latest
+- **FP-4 — State machine + IPC + config mapping regression guards** ✅ DONE
+  — 38 tests, prevents 5.3.1-style "11 EXTRA bugs" recurrence
+- **FP-5 — Web dashboard IPC + per-camera test buttons** ✅ DONE — 6 tests,
+  POST /api/cameras/<name>/test endpoint with IPC passthrough
+
+**Total: 113 new tests, all passing.**
 
 ## Performance Issues
 

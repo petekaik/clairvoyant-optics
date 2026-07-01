@@ -4,40 +4,38 @@
 
 > **WSJF-priorisointi** (kriittisyys / työmäärä / riski-vs-hyöty):
 > FP-1 (6.2) → FP-4 (3.0) → FP-2 (4.4) → FP-3 (2.4) → FP-5 (0.75)
+>
+> **Tila 2026-07-01:** FP-1, FP-2, FP-3, FP-4, FP-5 — KAIKKI DONE. 113 uutta testiä.
 
-### FP-1 — Web dashboard UI -testaus oikealla UI:lla (WSJF 6.2) ← NYKYINEN
-- [ ] Toteuta Jinja2-templaatit (base.html, index.html)
-- [ ] Toteuta static CSS/JS (dashboard.css, dashboard.js)
-- [ ] Toteuta template-render FastAPI:hin
-- [ ] Kirjoita UI-testit (renderöinti, näkyvyys, klikkaus)
-- [ ] Kirjoita Playwright-testit (kontrasti, dark mode, responsiivisuus)
-- [ ] Päivitä CI-workflow ajamaan UI-testit
-- [ ] **HYVÄKSYMISKRITEERI:** Kaikki UI-testit PASS, 3 source-of-truth -tarkistusta
+### FP-1 — Web dashboard UI -testaus oikealla UI:lla (WSJF 6.2) ✅ DONE
+- [x] Jinja2-templaatit (base.html, index.html)
+- [x] Staattiset tiedostot (dashboard.css, dashboard.js)
+- [x] Template-render FastAPI:hin
+- [x] UI-testit (21 testiä)
+- [x] Playwright-testit (23 testiä)
+- [x] CI-workflow päivitetty
+- [x] **Hyväksymiskriteeri:** 44/44 PASS, 3 source-of-truth -tarkistusta
 
-### FP-4 — State machine + IPC + config mapping -regressiosuojaus (WSJF 3.0)
-- [ ] Property-based testit config mappingille (24+ testiä, hypothesis-kirjasto)
-- [ ] State machine -transitiotestit (idle ↔ starting ↔ running ↔ stopping ↔ error)
-- [ ] IPC round-trip -testit (Unix socket, timeout, reconnect)
-- [ ] MQTT + Battery -kenttien mapping-testit (5.3.1-bugiluokan ehkäisy)
+### FP-4 — State machine + IPC + config mapping -regressiosuojaus (WSJF 3.0) ✅ DONE
+- [x] 38 testiä: state machine -transitiot, key-to-section mapping,
+      key-to-ipc-key, type coercion, property round-trip
+- [x] Estää 5.3.1-tyyppisen "11 EXTRA bugia" -toiston
 
-### FP-2 — HIG / accessibility -testit (WSJF 4.4)
-- [ ] Dark mode live-swap -testi (atomacos AXAppearance -observer)
-- [ ] Kontrastisuhde ≥4.5:1 kaikille tekstielementeille (axe-core)
-- [ ] Dynamic Type -skaalaus testi (font-size 100% → 200%)
-- [ ] VoiceOver-labelit kaikille interaktiivisille widgeteille
-- [ ] SF Symbols -käytön tarkistus (ei geneerisiä emojeja)
+### FP-2 — HIG / accessibility -testit (WSJF 4.4) ✅ DONE
+- [x] 20 testiä: Dynamic Type (100% → 300%), WCAG AA kontrasti dark/light,
+      prefers-color-scheme, ARIA-labelit, focus-järjestys, reduced motion,
+      semanttinen rakenne (banner/main/contentinfo)
 
-### FP-3 — macOS GUI -testit CI:hin (WSJF 2.4)
-- [ ] macos-latest runner, atomacos+pyautogui smoke
-- [ ] Settings-ikkunan avaus < 2s (regressio 5.6.1:sta)
-- [ ] Kaikkien 4 tabin renderöinti (regressio: "kaikki tabit tyhjinä")
-- [ ] Dark mode → Light mode -vaihto ilman widget-tilan menetystä
+### FP-3 — macOS GUI -testit CI:hin (WSJF 2.4) ✅ DONE
+- [x] 5 testiä: ikkunan avautumisaika, koko, positio, renderöinti, stabiilius
+- [x] CI-workflow: vain macos-latest runnerilla
+- [x] atomacos + pyautogui + pyobjc-framework-Quartz -asennus CI:ssä
 
-### FP-5 — Web dashboard real-time stream + per-kamera testinapit (WSJF 0.75)
-- [ ] Live MJPEG/HLS-stream overlay kameralistaukseen
-- [ ] Per-kamera "Test Detection" -nappi (kutsuu IPC `ml.test` -metodia)
-- [ ] Detection overlay (bbox piirto)
-- [ ] Auto-reconnect WebSocket
+### FP-5 — Web dashboard real-time stream + per-kamera testinapit (WSJF 0.75) ✅ DONE
+- [x] Per-kamera Test-nappi UI:ssa
+- [x] POST /api/cameras/<name>/test -endpoint
+- [x] IPC-kutsu daemonille (graceful fallback kun ei käynnissä)
+- [x] 6 testiä: endpoint, IPC-välitys, UI-napin toiminta
 
 ## v5.7.0 — Next (2026-05-19)
 

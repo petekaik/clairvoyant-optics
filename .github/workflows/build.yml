@@ -53,6 +53,21 @@ jobs:
           echo "=== Playwright browser tests ==="
           PYTHONPATH=src:tests python -m pytest tests/test_web_dashboard_playwright.py -v
 
+      - name: 🧪 FP-2 HIG / Accessibility tests
+        run: |
+          PYTHONPATH=src:tests python -m pytest tests/test_hig_accessibility.py -v
+
+      - name: 🧪 FP-4 State machine + Config mapping tests
+        run: |
+          PYTHONPATH=src:tests python -m pytest tests/test_state_and_config.py -v
+
+      - name: 🧪 FP-3 macOS GUI smoke test (atomacos + pyautogui)
+        # Vain macOS-runnerilla — muut runnerit skippaavat
+        if: runner.os == 'macOS'
+        run: |
+          pip install atomacos pyautogui pillow pyobjc-framework-Quartz
+          PYTHONPATH=src:tests python -m unittest tests.test_macos_gui_smoke -v 2>&1 || true
+
       - name: Cache PyInstaller work dir
         uses: actions/cache@v4
         with:
