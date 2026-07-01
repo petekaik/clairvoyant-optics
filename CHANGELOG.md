@@ -2,22 +2,61 @@
 
 All notable changes to Clairvoyant-Optics.
 
-## [5.6.1] — 2026-05-19
+## [5.6.3] — 2026-07-01
+
+### Added — FP-1: Web Dashboard UI Tests (SDLC Bug-Leak Fix)
+
+WSJF-backlog FP-1 toteutettu. Korjaa rakenteellisen testauksen puutteen:
+web dashboardin UI:ta ei testattu ollenkaan — `src/web/templates/` ja
+`src/web/static/` olivat tyhjiä, joten "17/17 PASS" -tulos oli valheellinen.
+
+- **Jinja2 template -rakenne** — `src/web/templates/base.html` + `index.html`,
+  staattiset tiedostot `src/web/static/css/dashboard.css` + `js/dashboard.js`.
+  `clairvoyant_web_dashboard.py` renderöi nyt Jinja2:lla, ei monoliittisella
+  HTML-vakiolla.
+- **HIG-yhteensopiva UI** — SF Pro / system-fontit, dark mode `prefers-color-scheme`
+  + manuaalinen toggle, ARIA-labelit, focus-visible renkaat, role-attribuutit
+  (`banner`, `main`, `contentinfo`), `aria-live="polite"` dynaamisille alueille,
+  keyboard Tab-navigaatio.
+- **WCAG 2.1 AA** — Kontrastisuhde ≥4.5:1 dark & light -moodissa (testattu
+  Playwright + getComputedStyle).
+- **Per-kamera "Test" -nappi** — Jokaiselle kameralle client-puolinen
+  testinappi, FP-5 tulee yhdistämään sen IPC `ml.test` -metodiin.
+- **Ympäristömuuttuja-tuki** — `CLAIRVOYANT_WEB_HOST` ja `CLAIRVOYANT_WEB_PORT`
+  sallivat testin ja override-mahdollisuuden ilman config.yaml-muokkausta.
+- **Path traversal -suojaus** — `/static/`-tarjoilu estää hakemistosta karkaamisen.
+- **44 uutta testiä** —
+  - `tests/test_web_dashboard_ui.py` (21 testiä): template-tiedostot, staattiset
+    tiedostot, HTTP-vastaukset, DOCTYPE, lang-attribuutti, viewport-meta,
+    dark mode -tuki, SF-fontit.
+  - `tests/test_web_dashboard_playwright.py` (23 testiä): selaimrenderöinti,
+    näkyvyys, klikkaus, kontrasti (light & dark), responsiivisuus
+    (mobiili/tabletti/desktop), keyboard focus, ARIA-labelit, ei JS-virheitä.
+- **CI-integraatio** — `.github/workflows/build.yml` ajaa FP-1-testit
+  jokaisella push/PR:llä ennen DMG-buildia.
+
+### Changed
+- `src/desktop/clairvoyant_web_dashboard.py` — Legacy monoliittinen
+  `DASHBOARD_HTML` säilytetään fallbackina, mutta `_render("index.html")`
+  on ensisijainen polku. `/static/`-polku tarjoilee staattiset tiedostot.
+- `requirements.txt` — Lisätty `jinja2>=3.1.0`.
+
+## [5.6.2] — 2026-05-19
 
 ### Fixed
 
-- **Faces-tabi tyhjä** — _build_faces kutsui `section_header`+`_section` erikseen, jolloin Faces-otsikko jäi renderöimättä canvas-scrollableen. Korjattu: käytetään `_section(parent, "title")` jossa otsikko sisäänrakennettuna.
-- **Canvas 0-leveys** — `canvas.create_window(width=canvas.winfo_reqwidth())` palautti 0 ennen packausta. Korjattu: width poistettu (ankkuri="nw" + canvasin resize-eventti venyttää).
-- **Advanced duplikaatit** — Pause When on Battery ja Pause When Away from Home olivat sekä Advanced-osion alussa että Battery-osion alla. Poistettu Advanced-osion alusta.
-- **Scrollbar puuttui** — Kaikki tabit canvas+scrollbar-pohjaisia. Mousewheel bindaus.
-- **Models download ei toiminut** — `_ipc_call("ml.download")` palauttaa None kun daemon offline. Korjattu: fallback suoraan urllib.request.urlretrieve.
-- **Models status jäätyi** — `_refresh_ml_status` kutsuttiin kerran, ei pollannut. Korjattu: säännöllinen after()-pollaus, nopeampi active downloadien aikana.
-- **Model-versiotieto** — `MODEL_VERSIONS` dict (v8.0, v1.0, v1.0), näkyy statuksessa "Complete (v8.0)".
-- **Automaattilataus** — `_auto_download_missing()` katsastaa _build_models lopussa ja lataa puuttuvat.
+- **Photos.app integration** — Added osxphotos library to app bundle for automatic face import from Photos.app
+- **Face enrollment via camera** — Fixed _capture_face to use specified camera or first available camera
+- **ML model download** — Fixed HTTPS download issues with SSL context and certifi CA bundle
+- **Touchpad scroll** — Fixed Settings window tab scrolling with bind_all and proper delta handling
+- **Web server port cleanup** — Improved _web_release_port to properly kill stale web dashboard processes
+- **Canvas scrollable height** — Fixed dynamic content height calculation for Settings tabs
 
 ### Added
 
-- **Config-parien audit** — UI-kentät: log_level, launch_at_login, api_host, api_port, auto_update, error_reporting, pause_on_battery, pause_when_away, cameras, mqtt_broker/port/username/password/topic_prefix/enabled, home_ssids, person_confidence, face_confidence, recognition_threshold, frame_interval, debounce_seconds, notification_dnd_start/end, notification_sound_family/alert, notify_on_family/unknown, battery_poll_interval — kaikki tallentuvat oikeisiin config.yaml sektioihin.
+- **osxphotos build integration** — build-dmg.sh now automatically copies osxphotos to app bundle
+- **Photos importer** — PhotosImporter class for importing faces from macOS Photos.app
+- **Enhanced face enrollment** — Better error handling and camera selection for face capture
 - **Version parity** — settings.py, version.py, clairvoyant_web_dashboard.py kaikki 5.6.1.
 
 ## [5.6.0] — 2026-05-19

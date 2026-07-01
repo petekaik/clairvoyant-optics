@@ -20,7 +20,7 @@ import time
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
-VERSION = "5.6.1"
+VERSION = "5.6.2"
 CONFIG_DIR = Path.home() / ".clairvoyant-optics"
 
 # ── IPC client (minimal, avoids src.* imports for standalone bundle compat) ─
@@ -56,7 +56,34 @@ def _ipc_call(method: str, params: dict | None = None, timeout: float = 5.0) -> 
 
 
 # ── Dashboard HTML ────────────────────────────────────────────────────────
+# FP-1: HTML tulee Jinja2-templaateista (src/web/templates/), ei monoliittisena vakiona.
 
+_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "web" / "templates"
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "web" / "static"
+
+
+def _get_jinja_env():
+    """Luo Jinja2-ympäristö template-hakemistosta. Lazy-import."""
+    try:
+        from jinja2 import Environment, FileSystemLoader, select_autoescape
+        return Environment(
+            loader=FileSystemLoader(str(_TEMPLATE_DIR)),
+            autoescape=select_autoescape(["html", "xml"]),
+        )
+    except Exception:
+        return None
+
+
+def _render(template_name: str, **context) -> str:
+    """Renderöi Jinja2-template. Palauttaa HTML:n. Fallback graceful."""
+    env = _get_jinja_env()
+    if env is None:
+        return f"<!-- Jinja2 unavailable, template: {template_name} -->"
+    tmpl = env.get_template(template_name)
+    return tmpl.render(version=VERSION, **context)
+
+
+# Legacy fallback: monoliittinen HTML (käytetään vain jos Jinja2-templateja ei löydy)
 DASHBOARD_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -288,9 +315,52 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_static(self, rel_path: str) -> bool:
+        """Tarjoile staattinen tiedosto polun alta. Palauttaa True jos löytyi."""
+        # Estä path traversal
+        if ".." in rel_path or rel_path.startswith("/"):
+            return False
+        full = (_STATIC_DIR / rel_path).resolve()
+        try:
+            full.relative_to(_STATIC_DIR.resolve())
+        except ValueError:
+            return False  # yritti karata hakemiston ulkopuolelle
+        if not full.is_file():
+            return False
+        # MIME-tyypin päättely
+        suffix = full.suffix.lower()
+        mime = {
+            ".css": "text/css; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".png": "image/png",
+            ".svg": "image/svg+xml",
+            ".ico": "image/x-icon",
+            ".json": "application/json",
+        }.get(suffix, "application/octet-stream")
+        body = full.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+        return True
+
     def do_GET(self):
-        if self.path == "/":
-            self._send_html(DASHBOARD_HTML)
+        # Staattiset tiedostot: /static/<polku>
+        if self.path.startswith("/static/"):
+            rel = self.path[len("/static/"):]
+            if not self._send_static(rel):
+                self.send_response(404)
+                self.end_headers()
+                self.wfile.write(b"Not Found")
+            return
+        if self.path == "/" or self.path == "/index.html":
+            html = _render("index.html")
+            if html.startswith("<!--"):
+                # Fallback jos Jinja2 ei käytettävissä
+                html = DASHBOARD_HTML
+            self._send_html(html)
         elif self.path == "/api/status":
             resp = _ipc_call("status")
             if resp and "result" in resp:
@@ -338,6 +408,10 @@ def main():
             # enabled is handled by menu_bar spawning logic — always start
         except Exception:
             pass
+
+    # Env overrides (FP-1: testing & override support)
+    host = os.environ.get("CLAIRVOYANT_WEB_HOST", host)
+    port = int(os.environ.get("CLAIRVOYANT_WEB_PORT", port))
 
     print(f"Web dashboard starting: http://{host}:{port}", file=sys.stderr)
     server = HTTPServer((host, port), DashboardHandler)

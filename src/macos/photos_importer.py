@@ -105,10 +105,12 @@ class PhotosImporter:
         for name in target_names:
             # Find local photos with this person
             face_images = []
+            icloud_skipped = 0
             for p in db.photos():
                 if name not in list(p.persons):
                     continue
                 if p.ismissing:
+                    icloud_skipped += 1
                     continue  # Skip iCloud-only photos
 
                 # Extract face region
@@ -136,6 +138,11 @@ class PhotosImporter:
 
                 if len(face_images) >= max_photos_per_person:
                     break
+
+            if icloud_skipped > 0:
+                logger.warning(f"Skipped {icloud_skipped} iCloud-only photos for '{name}'. "
+                             "To include these photos, download the originals from iCloud "
+                             "by disabling 'Optimize Mac Storage' in Photos.app settings.")
 
             if not face_images:
                 logger.warning(f"No local photos found for '{name}' (all iCloud-only?)")

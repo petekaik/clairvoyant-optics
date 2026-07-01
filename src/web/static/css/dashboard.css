@@ -1,0 +1,324 @@
+/* Clairvoyant-Optics Dashboard — v5.6.3
+ * Apple HIG-aligned: SF Pro fonts, system colors, dark mode, focus rings.
+ * WCAG 2.1 AA contrast for all text.
+ */
+
+:root {
+    /* Light mode (system) */
+    --bg: #f5f5f7;
+    --card-bg: #ffffff;
+    --text: #1d1d1f;
+    --text-secondary: #6e6e73;
+    --accent: #007aff;
+    --accent-pressed: #0051d5;
+    --green: #34c759;
+    --red: #ff3b30;
+    --yellow: #ffcc00;
+    --border: #c6c6c8;
+    --focus-ring: rgba(0, 122, 255, 0.4);
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #1e1e20;
+        --card-bg: #2c2c2e;
+        --text: #f5f5f7;
+        --text-secondary: #98989d;
+        --accent: #0a84ff;
+        --accent-pressed: #409cff;
+        --green: #30d158;
+        --red: #ff453a;
+        --yellow: #ffd60a;
+        --border: #48484a;
+        --focus-ring: rgba(10, 132, 255, 0.5);
+        --shadow: 0 1px 3px rgba(0, 0, 0, 0.2), 0 1px 2px rgba(0, 0, 0, 0.3);
+    }
+}
+
+[data-theme="light"] {
+    --bg: #f5f5f7;
+    --card-bg: #ffffff;
+    --text: #1d1d1f;
+    --text-secondary: #6e6e73;
+}
+
+[data-theme="dark"] {
+    --bg: #1e1e20;
+    --card-bg: #2c2c2e;
+    --text: #f5f5f7;
+    --text-secondary: #98989d;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html {
+    font-size: 16px; /* base; respects user Dynamic Type via rem */
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background 0.2s, color 0.2s;
+}
+
+.app-header {
+    padding: 24px 32px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+}
+
+.app-header__title {
+    font-size: 1.375rem; /* 22px */
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.app-header__version {
+    font-size: 0.75rem; /* 12px */
+    color: var(--text-secondary);
+}
+
+.app-main {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 32px 24px;
+    display: grid;
+    gap: 16px;
+}
+
+.app-footer {
+    text-align: center;
+    padding: 24px;
+    font-size: 0.6875rem; /* 11px */
+    color: var(--text-secondary);
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.card {
+    background: var(--card-bg);
+    border-radius: 12px;
+    padding: 20px;
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+}
+
+.card__heading {
+    font-size: 0.75rem; /* 12px */
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 12px;
+}
+
+.stats {
+    display: flex;
+    flex-direction: column;
+}
+
+.stat-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.stat-row:last-child {
+    border-bottom: none;
+}
+
+.stat-label {
+    color: var(--text-secondary);
+    font-size: 0.875rem; /* 14px */
+}
+
+.stat-value {
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+/* Status badge */
+.status-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.status-running { background: var(--green); color: #000; }
+.status-idle    { background: var(--text-secondary); color: #fff; }
+.status-error   { background: var(--red); color: #fff; }
+.status-disconnected { background: var(--red); color: #fff; }
+
+/* Camera list */
+.camera-item {
+    display: flex;
+    align-items: center;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.camera-item:last-child {
+    border-bottom: none;
+}
+
+.camera-status {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.camera-active { background: var(--green); }
+.camera-inactive { background: var(--text-secondary); }
+
+.camera-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.camera-name {
+    font-weight: 600;
+}
+
+.camera-url {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    word-break: break-all;
+}
+
+.camera-actions {
+    display: flex;
+    gap: 8px;
+}
+
+/* Buttons (Apple HIG) */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    min-height: 28px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card-bg);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.8125rem; /* 13px */
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.1s, transform 0.05s;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.btn:hover {
+    background: var(--bg);
+}
+
+.btn:active {
+    transform: scale(0.98);
+}
+
+.btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.btn--secondary {
+    /* default style above */
+}
+
+.btn--test {
+    color: var(--accent);
+}
+
+.btn--test:hover {
+    color: var(--accent-pressed);
+}
+
+.btn__icon {
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* Empty / loading states */
+.empty-state {
+    text-align: center;
+    padding: 32px;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+/* Responsive */
+@media (max-width: 600px) {
+    .app-header {
+        padding: 16px;
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .app-main {
+        padding: 16px;
+    }
+    .camera-item {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .camera-actions {
+        width: 100%;
+    }
+}
+
+/* Respect reduced motion (HIG accessibility) */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+/* High contrast mode support (HIG) */
+@media (prefers-contrast: more) {
+    :root {
+        --border: #000;
+        --text-secondary: #000;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --border: #fff;
+            --text-secondary: #fff;
+        }
+    }
+}

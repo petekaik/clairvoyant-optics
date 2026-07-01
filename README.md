@@ -117,17 +117,29 @@ The daemon starts when you log in. The menu bar app connects to it automatically
 
 v5.2+ persists the API Host and Port across app restarts. Configuration is saved in the daemon's IPC config store and restored on next launch. The Settings → General tab reads back the active Host and Port from IPC, so changes survive relaunches.
 
-## Web Dashboard
+## Face Recognition
 
-Available at `http://127.0.0.1:8765`:
+Clairvoyant-Optics uses InsightFace models for face recognition. It can automatically import faces from macOS Photos.app using the `osxphotos` library.
 
-| Endpoint | Description |
-|---|---|
-| `GET /` | Dark-mode HTML dashboard with live status |
-| `GET /api/status` | JSON: pipeline state, camera health, battery |
-| `GET /api/cameras` | JSON: camera list with connection status |
+### Photos.app Integration
 
-The dashboard is a self-contained stdlib `http.server` — no FastAPI or external dependencies. API host/port configurable in Settings → General → API Server.
+The app can automatically detect and import faces from your Photos library:
+- **Automatic face import** - Detects named persons in Photos.app
+- **Local face database** - Stores face embeddings in `~/.clairvoyant-optics/faces.db`
+- **Manual enrollment** - Add faces via Settings → Faces tab using camera snapshots
+
+To enable Photos.app integration:
+1. Install osxphotos: `pip install osxphotos`
+2. Grant Photos access in System Settings → Privacy & Security
+3. Use Settings → Faces → "Import from Photos" to sync known faces
+
+### Face Database
+
+Faces are stored locally in SQLite database at `~/.clairvoyant-optics/faces.db`:
+- **Person name** - from Photos.app or manual enrollment
+- **Face embedding** - 512-dimensional vector from ArcFace model
+- **Source camera** - which camera the face was captured from
+- **Last seen** - timestamp of most recent detection
 
 ## Project Structure
 
@@ -164,11 +176,18 @@ src/
 | Script | Purpose |
 |---|---|
 | `python setup.py py2app` | Build `.app` bundle (Python 3.11.8, rumps, tkinter, yaml) |
-| `bash scripts/build-dmg.sh` | Full pipeline: py2app → asset copy → @rpath fix → codesign → DMG |
+| `bash scripts/build-dmg.sh` | Full pipeline: py2app → asset copy → @rpath fix → codesign → DMG. Now includes osxphotos integration for Photos.app face import. |
 | `bash scripts/test-dmg.sh` | End-to-end GUI validation: DMG integrity, install, stability, osascript menu bar, settings window, clean shutdown |
 | `bash scripts/ci-smoke-test.sh` | Headless CI validation: bundle structure, imports, 15s stability |
 
 Build produces `dist/Clairvoyant-Optics-5.3.1.dmg`.
+
+### osxphotos Integration
+
+The build process now includes copying the `osxphotos` library to the app bundle to enable Photos.app integration:
+- Automatically detects and copies osxphotos from system Python
+- Required for face import from Photos.app
+- Increases DMG size by ~3MB
 
 ### GitHub Actions CI/CD
 
@@ -222,6 +241,7 @@ Full User Acceptance Testing spec in [UAT.md](UAT.md). 20 test cases, 8 fully au
 - **Live dark mode** — Settings window requires app restart to pick up theme changes. On backlog for future fix.
 - **`home_ssids` resets on reinstall** — Home WiFi SSID list is stored in `config.yaml` inside the app data directory, which is cleared on fresh install.
 - **Photos.app iCloud** — "Optimize Mac Storage" breaks face import. Use manual enrollment or download originals.
+- **Photos.app permissions** — macOS may require explicit permission grants for Photos access.
 - **Self-signed camera certs** — Snap JPEG endpoints need `verify=False`.
 - **Gatekeeper** — Right-click → Open once to trust permanently.
 - **Node.js 20 deprecation (GitHub Actions)** — CI actions run on Node.js 20; migration to Node.js 24 required by September 2026.

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Clairvoyant-Optics{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/dashboard.css">
+    <style>
+        /* Inlined fallback fonts — kriittinen, jotta UI näkyy
+           oikein myös ennen kuin /static/css/dashboard.css latautuu. */
+        html { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif; }
+    </style>
+</head>
+<body>
+    <header class="app-header" role="banner">
+        <div class="app-header__brand">
+            <h1 class="app-header__title">Clairvoyant-Optics</h1>
+            <span class="app-header__version">v{{ version }}</span>
+        </div>
+        <div class="app-header__status">
+            {% block status_badge %}
+            <div id="status-badge" data-testid="status-badge" aria-live="polite"></div>
+            {% endblock %}
+        </div>
+    </header>
+
+    <main class="app-main" role="main">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="app-footer" role="contentinfo">
+        <span>Clairvoyant-Optics Dashboard</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>Local only (127.0.0.1)</span>
+    </footer>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

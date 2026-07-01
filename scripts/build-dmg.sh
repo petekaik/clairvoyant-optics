@@ -135,6 +135,21 @@ codesign --force --sign - "$APP/Contents/MacOS/python" "$APP/Contents/MacOS/Clai
 echo "✅ Signed"
 
 
+# ── Copy osxphotos to bundle ─────────────────────────────────
+
+echo "📦 Copying osxphotos to bundle..."
+# Use hardcoded path since osxphotos is in system Python
+OSXPHOTOS_PATH="/opt/anaconda3/lib/python3.11/site-packages/osxphotos"
+if [ -d "$OSXPHOTOS_PATH" ]; then
+    echo "   Found osxphotos at: $OSXPHOTOS_PATH"
+    # Copy osxphotos to bundle
+    cp -R "$OSXPHOTOS_PATH" "$APP/Contents/Resources/"
+    echo "   ✅ osxphotos copied to bundle"
+else
+    echo "   ⚠ osxphotos not found at $OSXPHOTOS_PATH - skipping"
+fi
+
+
 # ── Package DMG ──────────────────────────────────────────────
 
 DMG_BUILD="/tmp/clairvoyant-dmg-build"

@@ -47,18 +47,26 @@ def _web_release_port(host: str, port: int) -> None:
             for pid in result.stdout.strip().split():
                 try:
                     pid = int(pid)
-                    # Only kill processes that are ours
+                    # Check if process is owned by current user
+                    ps_user = subprocess.run(
+                        ["ps", "-p", str(pid), "-o", "user="],
+                        capture_output=True, text=True, timeout=2
+                    ).stdout.strip()
+                    if ps_user != os.getlogin():
+                        continue
+                        
+                    # Match processes from our bundle or known clairvoyant scripts
                     cmd = subprocess.run(
                         ["ps", "-p", str(pid), "-o", "command="],
                         capture_output=True, text=True, timeout=2
                     ).stdout.strip().lower()
                     if not cmd:
                         continue
-                    # Match: clairvoyant daemon, clairvoyant_web_dashboard, or our python bundle
-                    if "clairvoyant" not in cmd and "clairvoyant_web_dashboard" not in cmd:
-                        continue
-                    os.kill(pid, signal.SIGTERM)
-                    logger.info(f"Killed stale clairvoyant process on {host}:{port} (PID {pid})")
+                        
+                    # Accept both bundle paths and direct clairvoyant scripts
+                    if "clairvoyant" in cmd or "clairvoyant_web_dashboard" in cmd or "Clairvoyant-Optics.app" in cmd:
+                        os.kill(pid, signal.SIGTERM)
+                        logger.info(f"Killed stale clairvoyant process on {host}:{port} (PID {pid})")
                 except (OSError, ValueError):
                     pass
     except Exception:
@@ -122,26 +130,40 @@ def _enroll_face(orchestrator, params: dict) -> dict:
     name = params.get("name", "")
     if not name:
         return {"error": {"message": "name required"}}
-    # Use latest snapshot from each camera
+    
+    # Use specified camera or first available camera
+    camera_name = params.get("camera")
+    if not camera_name and orchestrator.camera_manager:
+        # Pick first available camera
+        available_cameras = list(orchestrator.camera_manager._readers.keys())
+        if available_cameras:
+            camera_name = available_cameras[0]
+    
+    if not camera_name:
+        return {"error": {"message": "no camera specified and none available"}}
+    
+    # Get snapshot from selected camera
     import cv2
     import tempfile
     from pathlib import Path
-    cameras = params.get("cameras", orchestrator.camera_manager._readers.keys() if orchestrator.camera_manager else [])
-    image_paths = []
-    for cam in cameras:
-        snap = orchestrator.camera_manager.get_snapshot(cam) if orchestrator.camera_manager else None
-        if snap:
-            tmp = Path(tempfile.mktemp(suffix=".jpg"))
-            tmp.write_bytes(snap)
-            image_paths.append(tmp)
-    if not image_paths:
-        return {"error": {"message": "no camera snapshots available"}}
+    
+    snap = None
+    if orchestrator.camera_manager:
+        snap = orchestrator.camera_manager.get_snapshot(camera_name)
+    
+    if not snap:
+        return {"error": {"message": f"no snapshot available from camera '{camera_name}'"}}
+    
+    # Save snapshot to temp file
+    tmp = Path(tempfile.mktemp(suffix=".jpg"))
+    tmp.write_bytes(snap)
+    
     try:
-        count = ml.face_recognizer.enroll_person(image_paths, name) if ml and ml.face_recognizer else 0
-        for p in image_paths:
-            p.unlink(missing_ok=True)
-        return {"result": {"enrolled": True, "images_used": count, "name": name}}
+        count = ml.face_recognizer.enroll_person([tmp], name) if ml and ml.face_recognizer else 0
+        tmp.unlink(missing_ok=True)
+        return {"result": {"enrolled": True, "images_used": count, "name": name, "camera": camera_name}}
     except Exception as e:
+        tmp.unlink(missing_ok=True)
         return {"error": {"message": str(e)}}
 
 
@@ -169,13 +191,26 @@ def main():
     config_store = ConfigStore()
     config_store.setup_sighup()
 
-    # 2. Orchestrator
+    # 2. Orchestrator + MLManager (standalone for IPC access before pipeline starts)
     orchestrator = Orchestrator(config_store)
+    from src.service.ml_manager import MLManager
+    from pathlib import Path
+    # Models go in user's home dir (downloadable, not bundled)
+    models_dir = CONFIG_DIR / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    ml = MLManager(
+        config=config_store.config,
+        models_dir=models_dir,
+    )
+    orchestrator.ml_manager = ml
 
     # 3. IPC Server
     ipc = IPCServer()
     ipc.register_methods(_build_ipc_methods(config_store, orchestrator))
     ipc.start()
+
+    # Start model loading in background (after IPC is ready)
+    ml.start()
 
     # 4. Shutdown handler
     running = True

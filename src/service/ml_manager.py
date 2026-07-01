@@ -11,7 +11,10 @@ import subprocess
 import sys
 import threading
 import time
+import ssl
+import certifi
 import urllib.request
+import urllib.parse
 from pathlib import Path
 from typing import Any, Optional
 
@@ -19,9 +22,9 @@ logger = logging.getLogger("clairvoyantd.ml")
 
 # Default model download URLs
 MODEL_URLS = {
-    "yolov8n.onnx": "https://github.com/ultralytics/assets/releases/download/v8.2.0/yolov8n.onnx",
-    "det_10g.onnx": "https://github.com/deepinsight/insightface/releases/download/v0.7/det_10g.onnx",
-    "w600k_r50.onnx": "https://github.com/deepinsight/insightface/releases/download/v0.7/w600k_r50.onnx",
+    "yolov8n.onnx": "https://github.com/ultralytics/assets/releases/download/v8.0.0/yolov8n.onnx",
+    "det_10g.onnx": "https://huggingface.co/maze/faceX/resolve/main/det_10g.onnx?download=true",
+    "w600k_r50.onnx": "https://huggingface.co/maze/faceX/resolve/main/w600k_r50.onnx?download=true",
 }
 
 MODEL_SIZES = {
@@ -34,7 +37,7 @@ MODEL_SIZES = {
 class MLManager:
     """Manages ML model lifecycle: download, load, inference."""
 
-    def __init__(self, config: Any, models_dir: Path, orchestrator, camera_manager):
+    def __init__(self, config: Any, models_dir: Path, orchestrator=None, camera_manager=None):
         self._config = config
         self._models_dir = models_dir
         self._orchestrator = orchestrator
@@ -201,7 +204,27 @@ class MLManager:
         try:
             with self._download_lock:
                 self._download_progress[name] = 0.0
-            urllib.request.urlretrieve(url, tmp_path, reporthook=lambda b, bs, total: self._update_progress(name, b, bs, total))
+            
+            # Create SSL context with certifi CA bundle for proper HTTPS
+            ssl_context = ssl.create_default_context(cafile=certifi.where())
+            
+            # Use urlopen with SSL context instead of urlretrieve
+            with urllib.request.urlopen(url, context=ssl_context) as response:
+                total_size = int(response.headers.get('content-length', 0))
+                downloaded = 0
+                
+                with open(tmp_path, 'wb') as f:
+                    while True:
+                        chunk = response.read(8192)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        if total_size > 0:
+                            pct = round(min(100.0, downloaded / total_size * 100), 1)
+                            with self._download_lock:
+                                self._download_progress[name] = pct
+            
             os.replace(tmp_path, model_path)
             with self._download_lock:
                 self._download_progress[name] = "complete"

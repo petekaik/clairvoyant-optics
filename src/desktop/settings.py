@@ -24,8 +24,7 @@ from tkinter import ttk
 
 VERSION = "5.6.2"
 
-# ── paths ──────────────────────────────────────────────────────────────
-
+# ── paths ────────────────────────────────────────────────────────────────
 IS_BUNDLED = getattr(sys, "frozen", False) or (
     "Contents/Resources" in str(Path(__file__).resolve())
 )
@@ -57,9 +56,9 @@ DEFAULTS: dict = {
     "api_enabled": False,
 }
 
-# ── Dual config backend ───────────────────────────────────────────────
-
+# ── dual config backend ──────────────────────────────────────────────────
 _ipc = None
+
 
 def _get_ipc():
     """Lazy-init IPC client. Returns None if daemon unreachable."""
@@ -74,6 +73,7 @@ def _get_ipc():
             _ipc = None
     return _ipc
 
+
 def _ipc_call(method: str, params: dict | None = None, timeout: float = 1.5) -> dict | None:
     ipc = _get_ipc()
     if ipc is None or not ipc.connected:
@@ -83,8 +83,8 @@ def _ipc_call(method: str, params: dict | None = None, timeout: float = 1.5) -> 
         return None
     return resp.get("result")
 
-# ── yaml helpers (fallback when daemon offline) ───────────────────────
 
+# ── yaml helpers (fallback when daemon offline) ──────────────────────────
 def _load_yaml(path: Path) -> dict:
     try:
         import yaml
@@ -96,19 +96,27 @@ def _load_yaml(path: Path) -> dict:
         pass
     return {}
 
+
 def _save_yaml(path: Path, data: dict) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     try:
         import yaml
+        # Force literal style (|) for multiline strings to avoid spurious newlines
+        def _str_representer(dumper, data):
+            if "\\n" in data:
+                return dumper.represent_scalar('tag:yaml.org,2002:str', data, style='"')
+            return dumper.represent_scalar('tag:yaml.org,2002:str', data)
+        yaml.add_representer(str, _str_representer)
         with open(path, "w") as f:
-            yaml.safe_dump(data, f, default_flow_style=False, allow_unicode=True)
+            yaml.safe_dump(data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
     except Exception:
         with open(path, "w") as f:
             for k, v in data.items():
                 f.write(f"{k}: {v}\n")
 
+
 def load_config() -> dict:
-    """Load config: try IPC first, fallback to YAML."""
+    """Load config: try IPC first, fallback to YAML (flattened)."""
     result = _ipc_call("config.get")
     if result and isinstance(result, dict):
         cfg = dict(DEFAULTS)
@@ -135,18 +143,60 @@ def load_config() -> dict:
                     else:
                         flat_key = f"{prefix}{k}"
                         cfg[flat_key] = _daemon_to_settings_value(section, k, v)
-        # Cameras come as list of dicts, not a dict
+        # Cameras come as list of dicts
         if "cameras" in result and isinstance(result["cameras"], list):
             cfg["cameras"] = list(result["cameras"])
         return cfg
 
-    # Fallback: direct YAML
+    # Fallback: flatten YAML hierarchy into flat settings keys
     cfg = dict(DEFAULTS)
-    cfg.update(_load_yaml(CONFIG_FILE))
+    raw = _load_yaml(CONFIG_FILE)
+    if raw:
+        _flatten_into(cfg, raw)
     return cfg
 
-# ── Daemon ↔ Settings key/value mapping ─────────────────────────────
 
+def _flatten_into(cfg: dict, raw: dict) -> None:
+    """Recursively flatten nested config dict into flat settings keys.
+
+    Converts daemon-style nested YAML ({section: {key: val}}) into
+    Settings UI flat keys ({flat_key: val}) with the same mapping
+    used by the IPC path in load_config().
+    """
+    section_prefixes = {
+        "general": "",
+        "battery": "",
+        "telemetry": "",
+        "web": "api_",
+        "notifications": "",
+    }
+    # Cameras — special case (list, not dict section)
+    if "cameras" in raw and isinstance(raw["cameras"], list):
+        cfg["cameras"] = list(raw["cameras"])
+
+    # Renamed keys from notifications section
+    _rename = {
+        "dnd_start": "notification_dnd_start",
+        "dnd_end": "notification_dnd_end",
+        "sound_family": "notification_sound_family",
+        "sound_alert": "notification_sound_alert",
+    }
+
+    for section, data in raw.items():
+        if section == "cameras" or not isinstance(data, dict):
+            continue
+        prefix = section_prefixes.get(section, f"{section}_")
+        for k, v in data.items():
+            if section == "notifications" and k == "enabled":
+                cfg["notifications_enabled"] = v
+            elif section == "notifications" and k in _rename:
+                cfg[_rename[k]] = v
+            else:
+                flat_key = f"{prefix}{k}"
+                cfg[flat_key] = _daemon_to_settings_value(section, k, v)
+
+
+# ── daemon ↔ Settings key/value mapping ─────────────────────────────────
 def _settings_key_to_daemon(key: str, value: object) -> tuple[str, str, object]:
     """Convert a settings flat key to (section, daemon_key, coerced_value) for IPC/YAML.
 
@@ -194,6 +244,7 @@ def save_key(key: str, value: object) -> None:
     cfg[section][ipc_key] = coerced
     _save_yaml(CONFIG_FILE, cfg)
 
+
 def _key_to_section(key: str) -> str:
     mapping = {
         "log_level": "general", "launch_at_login": "general",
@@ -210,11 +261,7 @@ def _key_to_section(key: str) -> str:
         "notification_dnd_start": "notifications",
         "notification_dnd_end": "notifications",
         "mqtt_enabled": "mqtt",
-        "mqtt_broker": "mqtt",
-        "mqtt_port": "mqtt",
-        "mqtt_username": "mqtt",
-        "mqtt_password": "mqtt",
-        "mqtt_topic_prefix": "mqtt",
+        "mqtt_broker": "mqtt", "mqtt_port": "mqtt", "mqtt_username": "mqtt", "mqtt_password": "mqtt", "mqtt_topic_prefix": "mqtt",
         "person_confidence": "detection",
         "face_confidence": "detection",
         "recognition_threshold": "detection",
@@ -223,6 +270,7 @@ def _key_to_section(key: str) -> str:
         "models_dir": "models",
     }
     return mapping.get(key, "general")
+
 
 def _key_to_ipc_key(key: str) -> str:
     """Map flat settings keys to daemon IPC keys (dataclass field names).
@@ -256,6 +304,7 @@ def _key_to_ipc_key(key: str) -> str:
     }
     return mapping.get(key, key)
 
+
 def save_cameras(cameras: list) -> None:
     """Save cameras list: try IPC, fallback YAML."""
     result = _ipc_call("config.set", {"section": "cameras", "key": "cameras", "value": cameras})
@@ -265,53 +314,75 @@ def save_cameras(cameras: list) -> None:
     cfg["cameras"] = cameras
     _save_yaml(CONFIG_FILE, cfg)
 
+
 def reload_config() -> None:
     _ipc_call("config.reload")
 
-# ── macOS semantic colour palette ──────────────────────────────────────
 
+# ── macOS semantic colour palette ────────────────────────────────────────
 def _mac_colors(dark: bool) -> dict:
+    """macOS HIG -väripaletti — System Gray 1-6, semantic colors."""
     if dark:
         return {
-            "window_bg": "#1e1e20", "toolbar_bg": "#262628",
-            "toolbar_selected": "#3a3a3c", "toolbar_hover": "#323234",
-            "separator": "#3a3a3c", "label_primary": "#f5f5f7",
-            "label_secondary": "#98989d", "label_tertiary": "#6e6e73",
-            "control_bg": "#2c2c2e", "control_active": "#0a84ff",
-            "entry_bg": "#1c1c1e", "entry_border": "#48484a",
-            "toggle_track_off": "#48484a", "toggle_track_on": "#0a84ff",
-            "toggle_knob": "#ffffff", "destructive": "#ff453a",
-            "success": "#30d158", "warning": "#ffd60a",
-            "btn_bg": "#2c2c2e", "btn_hover": "#3a3a3c", "btn_active": "#0a84ff",
+            "window_bg": "#1c1c1e",
+            "toolbar_bg": "#242426",
+            "toolbar_selected": "#3a3a3c",
+            "toolbar_hover": "#2c2c2e",
+            "separator": "#38383a",
+            "label_primary": "#ffffff",
+            "label_secondary": "#98989d",
+            "label_tertiary": "#6e6e73",
+            "control_bg": "#2c2c2e",
+            "control_active": "#0a84ff",
+            "entry_bg": "#2c2c2e",
+            "entry_border": "#48484a",
+            "toggle_track_off": "#636366",
+            "toggle_track_on": "#30d158",
+            "toggle_knob": "#ffffff",
+            "destructive": "#ff453a",
+            "success": "#30d158",
+            "warning": "#ffd60a",
+            "btn_bg": "#3a3a3c",
+            "btn_hover": "#48484a",
+            "btn_active": "#0a84ff",
         }
     return {
-        "window_bg": "#f5f5f7", "toolbar_bg": "#e8e8ec",
-        "toolbar_selected": "#d1d1d6", "toolbar_hover": "#dddddf",
-        "separator": "#c6c6c8", "label_primary": "#1d1d1f",
-        "label_secondary": "#6e6e73", "label_tertiary": "#aeaeb2",
-        "control_bg": "#ffffff", "control_active": "#007aff",
-        "entry_bg": "#ffffff", "entry_border": "#c6c6c8",
-        "toggle_track_off": "#aeaeb2", "toggle_track_on": "#34c759",
-        "toggle_knob": "#ffffff", "destructive": "#ff3b30",
-        "success": "#34c759", "warning": "#ff9500",
-        "btn_bg": "#ffffff", "btn_hover": "#e8e8ec", "btn_active": "#007aff",
+        "window_bg": "#ffffff",
+        "toolbar_bg": "#f2f2f7",
+        "toolbar_selected": "#e5e5ea",
+        "toolbar_hover": "#e5e5ea",
+        "separator": "#d1d1d6",
+        "label_primary": "#1c1c1e",
+        "label_secondary": "#8e8e93",
+        "label_tertiary": "#aeaeb2",
+        "control_bg": "#f2f2f7",
+        "control_active": "#007aff",
+        "entry_bg": "#f2f2f7",
+        "entry_border": "#c7c7cc",
+        "toggle_track_off": "#e5e5ea",
+        "toggle_track_on": "#34c759",
+        "toggle_knob": "#ffffff",
+        "destructive": "#ff3b30",
+        "success": "#34c759",
+        "warning": "#ff9500",
+        "btn_bg": "#e5e5ea",
+        "btn_hover": "#d1d1d6",
+        "btn_active": "#007aff",
     }
 
-# ── tab definitions ────────────────────────────────────────────────────
 
+# ── tab definitions ─────────────────────────────────────────────────────
 TABS = [
-    ("general",       "General",        "\u2699"),      # ⚙ gear
-    ("streams",       "Streams",        "\u25B6"),      # ▶ play
-    ("notifications", "Notifications",  "\u269D"),      # ⚝ outlined white star
+    ("general",       "General",        "\u2699"),      # ⚙️ gear
+    ("streams",       "Streams",        "\u25B6"),      # ▶️ play
+    ("notifications", "Notifications",  "\u269D"),      # ⭐ outlined white star
     ("models",        "Models",         "\U0001F52C"),   # 🔬 microscope
     ("faces",         "Faces",          "\U0001F464"),   # 👤 busts in silhouette
-    ("advanced",      "Advanced",       "\u2305"),      # ⌅ enter
+    ("advanced",      "Advanced",       "\u2305"),      # ⌤ enter
 ]
 
-# ────────────────────────────────────────────────────────────────────────
 #  SettingsWindow
 # ────────────────────────────────────────────────────────────────────────
-
 class SettingsWindow:
     """macOS HIG – compliant preferences window with dual IPC/YAML backend."""
 
@@ -332,14 +403,17 @@ class SettingsWindow:
         # Force immediate layout + paint for initial render
         self._root.update_idletasks()
         self._root.update()
+        # Bind mousewheel events once for all tabs
+        self._root.bind_all("<MouseWheel>", self._on_mousewheel)
+        self._root.bind_all("<Button-4>", self._on_scroll_up)   # Linux/X11 scroll up
+        self._root.bind_all("<Button-5>", self._on_scroll_down)  # Linux/X11 scroll down
 
     # ── window basics ───────────────────────────────────────────────
-
     def _setup_root(self) -> None:
         self._root = tk.Tk()
         self._root.title("Clairvoyant-Optics Settings")
-        self._root.geometry("660x580")
-        self._root.minsize(540, 420)
+        self._root.geometry("940x600")
+        self._root.minsize(780, 480)
         self._root.resizable(True, True)
         self._root.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -378,7 +452,7 @@ class SettingsWindow:
         PyObjC Foundation import takes 2-3s; defer so the window opens first.
         """
         self._root.after(2000, self._init_dark_mode_observer)
-    
+
     def _init_dark_mode_observer(self) -> None:
         """Lazy-init the ObjC dark mode listener (runs after window is open)."""
         try:
@@ -397,103 +471,71 @@ class SettingsWindow:
                 observer,
                 "onThemeChanged:",
                 "AppleInterfaceThemeChangedNotification",
-                None,
+                None
             )
-            self._dm_observer = observer
+            # Keep a reference to prevent garbage collection
+            self._dark_mode_observer = observer
         except Exception:
-            self._dm_observer = None
+            pass
 
-    def _on_system_theme_changed(self) -> None:
-        """Rebuild UI when system dark mode toggles — schedule on Tk main thread.
-
-        NSDistributedNotificationCenter fires on a background thread.
-        Tk is NOT thread-safe — all widget mutations MUST go through after().
-        """
-        self._root.after(0, self._do_theme_changed)
-
-    def _do_theme_changed(self) -> None:
-        """Run on Tk main thread: re-detect theme, rebuild UI."""
+    def _on_system_theme_changed(self, notification=None) -> None:
+        """Called when system dark/light mode changes."""
         self._detect_dark_mode()
         self._col = _mac_colors(self._dark)
         self._apply_window_theme()
-        self._rebuild_ui()
+        self._update_widgets_theme()
 
-    def _rebuild_ui(self) -> None:
-        """Rebuild toolbar + current tab with new colors."""
-        # Rebuild toolbar
-        self._toolbar.destroy()
-        self._build_toolbar()
-        # Rebuild content with same active tab
-        self._content_frame.destroy()
-        self._build_content_area()
-        active = getattr(self, "_active_tab", "general")
-        self._select_tab(active)
-        # Force immediate layout + paint — otherwise widgets stay invisible
-        # until mouse moves from toolbar to content area on macOS Sequoia.
-        self._root.update_idletasks()
-        self._root.update()
-
-    def _mac_button(self, parent: tk.Frame, text: str, command,
-                    style: str = "primary", font_size: int = 13,
-                    bold: bool = True, padx: int = 24, pady: int = 8) -> tk.Frame:
-        """Label-based button — tk.Button doesn't honour bg in macOS dark mode."""
-        c = self._col
-        if style == "primary":
-            bg_color = c["control_active"]
-            fg_color = "#ffffff"
-        elif style == "destructive":
-            bg_color = c["destructive"]
-            fg_color = "#ffffff"
-        else:
-            bg_color = c["control_bg"]
-            fg_color = c["label_primary"]
-
-        font_style = ("SF Pro Text", font_size, "bold") if bold else ("SF Pro Text", font_size)
-        btn_frame = tk.Frame(parent, bg=parent["bg"], cursor="hand2")
-        inner = tk.Frame(btn_frame, bg=bg_color,
-                         highlightbackground=c.get("entry_border", bg_color),
-                         highlightthickness=0)
-        inner.pack()
-        lbl = tk.Label(inner, text=text, font=font_style,
-                       fg=fg_color, bg=bg_color,
-                       padx=padx, pady=pady, cursor="hand2")
-        lbl.pack()
-
-        def _on_enter(e):
-            if style == "primary":
-                inner.configure(bg=c["control_active"])
-                lbl.configure(bg=c["control_active"])
-            elif style == "destructive":
-                inner.configure(bg=c["destructive"])
-                lbl.configure(bg=c["destructive"])
-
-        def _on_click(e):
-            command()
-
-        for w in (btn_frame, inner, lbl):
-            w.bind("<Button-1>", _on_click)
-            w.bind("<Enter>", _on_enter)
-        return btn_frame
-
-    def _show(self) -> None:
-        self._root.deiconify()
-        self._root.lift()
-        self._root.focus_force()
-
-    # ── signals ────────────────────────────────────────────────────
+    def _update_widgets_theme(self) -> None:
+        """Update widget colors when theme changes."""
+        # Update all widgets recursively
+        def update_widget(widget):
+            widget_class = widget.winfo_class()
+            try:
+                if widget_class in ("Frame", "Label", "Labelframe"):
+                    widget.configure(bg=self._col["window_bg"])
+                elif widget_class == "Button":
+                    bg = self._col["btn_bg"]
+                    fg = self._col["label_primary"]
+                    widget.configure(bg=bg, fg=fg, activebackground=self._col["btn_hover"],
+                                   activeforeground=self._col["label_primary"])
+                elif widget_class == "Entry":
+                    widget.configure(bg=self._col["entry_bg"], fg=self._col["label_primary"],
+                                   insertbackground=self._col["label_primary"],
+                                   readonlybackground=self._col["entry_bg"])
+                elif widget_class == "Checkbutton":
+                    widget.configure(bg=self._col["window_bg"], fg=self._col["label_primary"],
+                                   activebackground=self._col["window_bg"],
+                                   activeforeground=self._col["label_primary"],
+                                   selectcolor=self._col["control_bg"])
+                elif widget_class == "Radiobutton":
+                    widget.configure(bg=self._col["window_bg"], fg=self._col["label_primary"],
+                                   activebackground=self._col["window_bg"],
+                                   activeforeground=self._col["label_primary"],
+                                   selectcolor=self._col["control_bg"])
+                elif widget_class == "Scale":
+                    widget.configure(bg=self._col["window_bg"], fg=self._col["label_primary"],
+                                   troughcolor=self._col["control_bg"])
+                elif widget_class == "Scrollbar":
+                    widget.configure(bg=self._col["window_bg"],
+                                   troughcolor=self._col["control_bg"])
+                elif widget_class == "Canvas":
+                    widget.configure(bg=self._col["window_bg"])
+                elif widget_class == "Listbox":
+                    widget.configure(bg=self._col["entry_bg"], fg=self._col["label_primary"],
+                                   selectbackground=self._col["control_active"],
+                                   selectforeground=self._col["label_primary"])
+            except tk.TclError:
+                pass  # Widget might be destroyed
+            # Recursively update children
+            for child in widget.winfo_children():
+                update_widget(child)
+        
+        update_widget(self._root)
 
     def _setup_signals(self) -> None:
-        signal.signal(signal.SIGUSR1, lambda s, f: self._root.after(0, self._show))
         def _term(signum, frame):
-            (CONFIG_DIR / "settings.pid").unlink(missing_ok=True)
-            try:
-                self._root.destroy()
-            except Exception:
-                pass
-            sys.exit(0)
+            self._quit()
         signal.signal(signal.SIGTERM, _term)
-
-    # ── keyboard ────────────────────────────────────────────────────
 
     def _setup_keyboard(self) -> None:
         self._root.bind("<Escape>", lambda e: self._on_close())
@@ -514,59 +556,57 @@ class SettingsWindow:
         sys.exit(0)
 
     # ── toolbar ─────────────────────────────────────────────────────────
-
     def _build_toolbar(self) -> None:
         c = self._col
         self._toolbar = tk.Frame(
-            self._root, bg=c["toolbar_bg"], width=170, height=580,
+            self._root, bg=self._col["toolbar_bg"], width=200,
         )
         self._toolbar.pack(side="left", fill="y")
         self._toolbar.pack_propagate(False)
 
-        hdr = tk.Frame(self._toolbar, bg=c["toolbar_bg"], pady=18)
-        hdr.pack(fill="x")
-        tk.Label(hdr, text="\U0001F441", font=("SF Pro Text", 20),
-                 bg=c["toolbar_bg"], fg=c["label_primary"]).pack()
-        tk.Label(hdr, text="Clairvoyant-Optics",
-                 font=("SF Pro Text", 11, "bold"),
-                 bg=c["toolbar_bg"], fg=c["label_primary"]).pack(pady=(2, 0))
+        # Toolbar title
+        tk.Label(self._toolbar, text="Settings",
+                bg=self._col["toolbar_bg"], fg=self._col["label_primary"],
+                font=("SF Pro Text", 15, "bold")).pack(
+            anchor="w", padx=16, pady=(20, 16))
 
-        sep = tk.Frame(self._toolbar, bg=c["separator"], height=1)
-        sep.pack(fill="x", padx=14, pady=(10, 4))
+        # Separator
+        sep = tk.Frame(self._toolbar, bg=self._col["separator"], height=1)
+        sep.pack(fill="x", padx=12, pady=(0, 12))
 
-        self._tab_buttons: dict[str, tk.Button] = {}
-        for tab_id, label, icon in TABS:
-            btn = tk.Button(self._toolbar, text=f"{icon}  {label}",
-                           font=("SF Pro Text", 12),
-                           bg=c["toolbar_bg"], fg=c["label_secondary"],
-                           activebackground=c["toolbar_hover"],
-                           activeforeground=c["label_primary"],
-                           relief="flat", bd=0,
-                           anchor="w", padx=16, pady=6,
-                           cursor="hand2",
-                           command=lambda tid=tab_id: self._select_tab(tid))
-            btn.pack(fill="x")
-            btn.bind("<Enter>", lambda e, b=btn, c=c: b.configure(bg=c["toolbar_hover"]))
-            btn.bind("<Leave>", lambda e, b=btn, tid=tab_id, c=c:
-                    b.configure(bg=c["toolbar_selected"] if self._active_tab == tid else c["toolbar_bg"]))
-            self._tab_buttons[tab_id] = btn
+        # Toolbar buttons
+        button_config = {
+            "bg": self._col["toolbar_bg"],
+            "fg": self._col["label_primary"],
+            "font": ("SF Pro Text", 13),
+            "anchor": "w",
+            "width": 22,
+            "height": 1,
+            "relief": "flat",
+            "bd": 0,
+            "highlightthickness": 0,
+            "padx": 12,
+        }
+        for tab_id, tab_name, _ in TABS:
+            btn = tk.Button(self._toolbar, text=tab_name, **button_config,
+                          command=lambda t=tab_id: self._select_tab(t))
+            btn.pack(fill="x", padx=6, pady=(0, 2))
+            # Hover effects
+            btn.bind("<Enter>", lambda e, b=btn: b.configure(
+                bg=self._col["toolbar_hover"]))
+            btn.bind("<Leave>", lambda e, b=btn: b.configure(
+                bg=self._col["toolbar_bg"] if b != self._active_btn else self._col["toolbar_selected"]))
 
-        bot = tk.Frame(self._toolbar, bg=c["toolbar_bg"])
-        bot.pack(side="bottom", fill="x", pady=12)
-        tk.Label(bot, text=f"v{VERSION}", font=("SF Pro Text", 10),
-                 bg=c["toolbar_bg"], fg=c["label_tertiary"]).pack()
+        # Spacer
+        tk.Frame(self._toolbar, bg=self._col["toolbar_bg"], height=1).pack(fill="x", expand=True)
 
-    def _select_tab(self, tab_id: str) -> None:
-        c = self._col
-        self._active_tab = tab_id
-        for tid, btn in self._tab_buttons.items():
-            active = tid == tab_id
-            btn.configure(bg=c["toolbar_selected"] if active else c["toolbar_bg"],
-                          fg=c["label_primary"] if active else c["label_secondary"])
-        self._show_content(tab_id)
+        # Version label at bottom
+        version_label = tk.Label(self._toolbar, text=f"Clairvoyant-Optics v{VERSION}",
+                               bg=self._col["toolbar_bg"], fg=self._col["label_tertiary"],
+                               font=("SF Pro Text", 10))
+        version_label.pack(side="bottom", pady=(0, 20), padx=16, anchor="w")
 
     # ── content area ────────────────────────────────────────────────────
-
     def _build_content_area(self) -> None:
         c = self._col
         self._content_frame = tk.Frame(self._root, bg=c["window_bg"])
@@ -575,69 +615,83 @@ class SettingsWindow:
         for tab_id, _, _ in TABS:
             # Each tab gets a scrollable canvas
             canvas = tk.Canvas(self._content_frame, bg=c["window_bg"],
-                               highlightthickness=0, width=400)
+                               highlightthickness=0)
             scrollbar = tk.Scrollbar(self._content_frame, orient="vertical",
                                      command=canvas.yview)
             scrollable = tk.Frame(canvas, bg=c["window_bg"])
             scrollable.bind("<Configure>",
                            lambda e, c=canvas: c.configure(scrollregion=c.bbox("all")))
-            # Canvas window ID: stored so _show_content can resize it
+            # Canvas window ID: stored so _select_tab can resize it
             cw_id = canvas.create_window((0, 0), window=scrollable, anchor="nw",
-                                          width=400, height=400)
-            # Only resize canvas window when width is meaningful (>50px).
-            # Tk's first <Configure> during pre-layout has width=1.
+                                          width=500, height=400)
+            # Always keep inner window width in sync with canvas width.
+            # Tk's first <Configure> during pre-layout has width=1; skip that.
             canvas.bind("<Configure>",
                        lambda e, cid=cw_id, ca=canvas: (
                            ca.itemconfig(cid, width=e.width)
                            if e.width > 50 else None
                        ))
             canvas.configure(yscrollcommand=scrollbar.set)
-            # macOS mousewheel + trackpad: bind directly to canvas, no bind_all
-            canvas.bind("<MouseWheel>",
-                       lambda e, ca=canvas: ca.yview_scroll(int(-1 * e.delta), "units"))
-            # macOS touchpad two-finger drag generates Button-4/Button-5
-            canvas.bind("<Button-4>",
-                       lambda e, ca=canvas: ca.yview_scroll(-3, "units"))
-            canvas.bind("<Button-5>",
-                       lambda e, ca=canvas: ca.yview_scroll(3, "units"))
+            # Platform-specific drag (macOS trackpad two-finger)
+            canvas.bind("<ButtonPress-2>", lambda e: canvas.scan_mark(e.x, e.y))
+            canvas.bind("<B2-Motion>", lambda e: canvas.scan_dragto(e.x, e.y, gain=2))
             self._pages[tab_id] = (scrollable, canvas, scrollbar, cw_id)
 
-    def _show_content(self, tab_id: str) -> None:
+    def _select_tab(self, tab_id: str) -> None:
+        """Show the selected tab and hide others."""
+        # Update toolbar button states
+        if hasattr(self, '_active_btn'):
+            self._active_btn.configure(bg=self._col["toolbar_bg"])
+        for tab, btn in zip([t[0] for t in TABS], self._toolbar.winfo_children()):
+            if isinstance(btn, tk.Button) and tab == tab_id:
+                btn.configure(bg=self._col["toolbar_selected"])
+                self._active_btn = btn
+                break
+
         # Hide all canvases — scrollable frames are inside canvas windows
         for _, tab_data in self._pages.items():
             scrollable, canvas, scrollbar, cw_id = tab_data
             canvas.pack_forget()
             scrollbar.pack_forget()
+
+        # Show selected tab
         scrollable, canvas, scrollbar, cw_id = self._pages[tab_id]
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
         _clear_frame(scrollable)
+        
         # Force the canvas window to the layout-allocated content width
         # canvas.winfo_width() can return 1 before the window is mapped on macOS Tk 8.6;
         # use _content_frame or _root geometry instead.
         try:
-            content_width = self._content_frame.winfo_width()
-            if content_width < 50:
-                # Before window is mapped: use 400 (matches create_window default)
-                content_width = 400
-            canvas.itemconfig(cw_id, width=content_width)
+            content_w = self._content_frame.winfo_width()
+            canvas_w = canvas.winfo_width()
+            w = max(content_w, canvas_w, 400)
+            canvas.itemconfig(cw_id, width=w)
         except Exception:
-            pass
-        getattr(self, f"_build_{tab_id}")(scrollable)
-        # Refresh content for specific tabs
-        if tab_id == "general" or tab_id == "advanced":
-            self._refresh_web_status()
+            pass  # Fallback to default width
+
+        # Build tab content
+        if tab_id == "general":
+            self._build_general(scrollable)
+        elif tab_id == "streams":
+            self._build_streams(scrollable)
         elif tab_id == "notifications":
-            self._check_dnd_times()
+            self._build_notifications(scrollable)
         elif tab_id == "models":
-            self._refresh_ml_status()
+            self._build_models(scrollable)
         elif tab_id == "faces":
-            self._refresh_faces()
+            self._build_faces(scrollable)
+        elif tab_id == "advanced":
+            self._build_advanced(scrollable)
+        
+        # Remember active tab for refresh
+        self._active_tab = tab_id
+        
         # Force paint
         self._root.update_idletasks()
 
     # ── tab: General ────────────────────────────────────────────────────
-
     def _build_general(self, parent: tk.Frame) -> None:
         c = self._col
         self._section_header(parent, "General", "Application & API preferences")
@@ -650,252 +704,63 @@ class SettingsWindow:
                          "Start automatically when you log in", "launch_at_login")
 
         # API server
-        self._build_api_server(parent)
+        api_frame = tk.LabelFrame(sf, text="API Server", bg=c["window_bg"], fg=c["label_primary"],
+                                font=("SF Pro Text", 11, "bold"))
+        api_frame.pack(fill="x", pady=(0, 12))
+        
+        self._labeled_option(api_frame, "Host",
+                             self._cfg.get("api_host", "127.0.0.1"),
+                             ["127.0.0.1", "0.0.0.0", "localhost"],
+                             lambda v: self._set("api_host", v))
+        self._labeled_option(api_frame, "Port",
+                             self._cfg.get("api_port", 8765),
+                             [8080, 8765, 8000, 3000, 80, 443],
+                             lambda v: self._set("api_port", v))
+        self._mac_toggle(api_frame, "Enable API Server",
+                         "Expose local API for integrations", "api_enabled")
 
-    def _build_api_server(self, parent: tk.Frame) -> None:
-        c = self._col
-        self._section_header(parent, "API Server", "Web dashboard & REST API", pad_top=24)
-        api_sf = self._section(parent)
+        # Status indicator
+        self._api_status_var = tk.StringVar(value="Stopped")
+        status_label = tk.Label(api_frame, textvariable=self._api_status_var,
+                              font=("SF Pro Text", 10),
+                              bg=c["window_bg"], fg=self._col["label_secondary"])
+        status_label.pack(anchor="w", pady=(4, 0))
 
-        # Toggle
-        self._mac_toggle(api_sf, "Enable API Server",
-                         "Allow web dashboard and REST API access", "api_enabled")
-
-        # Host / Port fields
-        api_host_var = tk.StringVar(value=self._cfg.get("api_host", "127.0.0.1"))
-        api_port_var = tk.StringVar(value=str(self._cfg.get("api_port", 8765)))
-
-        row1 = tk.Frame(api_sf, bg=c["window_bg"])
-        row1.pack(fill="x", pady=(6, 0))
-        tk.Label(row1, text="Host", font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        host_ent = tk.Entry(row1, textvariable=api_host_var,
-                            bg=c["entry_bg"], fg=c["label_primary"],
-                            insertbackground=c["label_primary"],
-                            font=("SF Mono", 12),
-                            relief="flat", bd=0,
-                            highlightbackground=c["entry_border"],
-                            highlightcolor=c["control_active"],
-                            highlightthickness=1)
-        host_ent.pack(side="right", ipadx=6, ipady=4)
-
-        row2 = tk.Frame(api_sf, bg=c["window_bg"])
-        row2.pack(fill="x", pady=(4, 0))
-        tk.Label(row2, text="Port", font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        port_ent = tk.Entry(row2, textvariable=api_port_var,
-                            bg=c["entry_bg"], fg=c["label_primary"],
-                            insertbackground=c["label_primary"],
-                            font=("SF Mono", 12),
-                            relief="flat", bd=0,
-                            highlightbackground=c["entry_border"],
-                            highlightcolor=c["control_active"],
-                            highlightthickness=1)
-        port_ent.pack(side="right", ipadx=6, ipady=4)
-
-        # --- Status row ---
-        status_row = tk.Frame(api_sf, bg=c["window_bg"])
-        status_row.pack(fill="x", pady=(10, 0))
-
-        self._web_status_label = tk.Label(
-            status_row, text="● Checking...",
-            font=("SF Pro Text", 11),
-            fg=c["label_tertiary"], bg=c["window_bg"], anchor="w",
-        )
-        self._web_status_label.pack(side="left", padx=(0, 8))
-
-        # --- Button row ---
-        btn_row = tk.Frame(api_sf, bg=c["window_bg"])
-        btn_row.pack(fill="x", pady=(6, 0))
-
-        self._web_btn_start = self._make_action_button(btn_row, "Start", "success", "web_start")
-        self._web_btn_stop = self._make_action_button(btn_row, "Stop", "destructive", "web_stop")
-        self._web_btn_restart = self._make_action_button(btn_row, "Restart", "warning", "web_restart")
-
-        # Bind field changes to re-check
-        def _on_field_save(name=""):
-            host = api_host_var.get().strip()
-            try:
-                port = int(api_port_var.get().strip())
-            except ValueError:
-                return
-            self._set("api_host", host)
-            self._set("api_port", port)
-            self._refresh_web_status()
-
-        host_ent.bind("<FocusOut>", lambda e: _on_field_save())
-        host_ent.bind("<Return>", lambda e: _on_field_save())
-        port_ent.bind("<FocusOut>", lambda e: _on_field_save())
-        port_ent.bind("<Return>", lambda e: _on_field_save())
-
-        # Initial check
-        self._root.after(500, self._refresh_web_status)
-
-    def _make_action_button(self, parent: tk.Frame, text: str, accent_key: str, ipc_method: str) -> tk.Frame:
-        """Create Apple HIG -style button with hover/active feedback."""
-        c = self._col
-        btn = tk.Frame(parent, bg=c["btn_bg"], relief="flat", bd=0,
-                       highlightbackground=c["entry_border"],
-                       highlightthickness=1, padx=14, pady=6)
-        btn.pack(side="left", padx=(0, 8))
-
-        label = tk.Label(btn, text=text, font=("SF Pro Text", 11, "bold"),
-                         fg=c[accent_key], bg=c["btn_bg"])
-        label.pack()
-
-        def _on_enter(event):
-            btn.configure(bg=c["btn_hover"])
-            label.configure(bg=c["btn_hover"])
-
-        def _on_leave(event):
-            btn.configure(bg=c["btn_bg"])
-            label.configure(bg=c["btn_bg"])
-
-        def _on_click(event):
-            # Active flash: blue briefly
-            btn.configure(bg=c["btn_active"])
-            label.configure(bg=c["btn_active"])
-            label.configure(fg="#FFFFFF")
-            self._root.after(200, lambda: (
-                btn.configure(bg=c["btn_bg"]),
-                label.configure(bg=c["btn_bg"]),
-                label.configure(fg=c[accent_key]),
-            ))
-            # Call IPC
-            self._web_call(ipc_method)
-
-        btn.bind("<Enter>", _on_enter)
-        btn.bind("<Leave>", _on_leave)
-        btn.bind("<Button-1>", _on_click)
-        label.bind("<Enter>", _on_enter)
-        label.bind("<Leave>", _on_leave)
-        label.bind("<Button-1>", _on_click)
-
-        return btn
-
-    def _web_call(self, method: str) -> None:
-        """Call a web control method via IPC, then refresh status."""
-        if method == "web_start":
-            _ipc_call("web_start")
-        elif method == "web_stop":
-            _ipc_call("web_stop")
-        elif method == "web_restart":
-            _ipc_call("web_restart")
-        # Wait a moment then check
-        self._root.after(500, self._refresh_web_status)
-
-    def _refresh_web_status(self) -> None:
-        """Check web server with HTTP heartbeat (not IPC — IPC from settings.py to daemon is unreliable cross-process)."""
-        host = self._cfg.get("api_host", "127.0.0.1")
-        port = self._cfg.get("api_port", 8765)
-        c = self._col
-        try:
-            import urllib.request
-            url = f"http://{host}:{port}/api/status"
-            req = urllib.request.Request(url, method="GET")
-            resp = urllib.request.urlopen(req, timeout=2)
-            if resp.getcode() == 200:
-                self._web_status_label.configure(
-                    text="● Running", fg=c["success"])
-                self._web_btn_start.configure(bg=c["btn_bg"])  # keep as bg reference, actual state managed
-            else:
-                self._web_status_label.configure(
-                    text="○ Stopped", fg=c["label_secondary"])
-        except Exception:
-            self._web_status_label.configure(
-                text="○ Stopped", fg=c["label_secondary"])
-
-    # ── tab: Streams ────────────────────────────────────────────────────
-
+    # ── tab: Streams ───────────────────────────────────────────────────
     def _build_streams(self, parent: tk.Frame) -> None:
         c = self._col
-        self._section_header(parent, "Streams", "Manage camera feeds")
-        cameras: list = self._cfg.get("cameras", [])
-        if not cameras:
-            self._streams_empty_state(parent)
-        else:
-            list_frame = tk.Frame(parent, bg=c["window_bg"], padx=20)
-            list_frame.pack(fill="both", expand=True, pady=(4, 0))
-            for i, cam in enumerate(cameras):
-                self._build_camera_card(list_frame, i, cam)
+        self._section_header(parent, "Streams", "Camera stream configuration")
+        sf = self._section(parent)
 
-        add_btn = self._mac_button(
-            parent, "+ Add Camera", self._add_camera_from_streams,
-            style="primary",
-        )
-        add_btn.pack(pady=(14, 20))
+        # Streams list container (includes headers + rows)
+        self._streams_list_frame = tk.Frame(sf, bg=c["window_bg"])
+        self._streams_list_frame.pack(fill="both", expand=True, pady=(0, 10))
 
-    def _build_camera_card(self, parent: tk.Frame, idx: int, cam: dict) -> None:
-        c = self._col
-        card = tk.Frame(parent, bg=c["control_bg"], bd=0,
-                        highlightbackground=c["entry_border"],
-                        highlightthickness=1)
-        card.pack(fill="x", pady=(0, 10), ipadx=4, ipady=4)
+        # Add button
+        btn = self._mac_button(sf, "Add Camera Stream",
+                              self._add_camera_from_streams,
+                              style="primary", padx=12, pady=4, font_size=12)
+        btn.pack(anchor="w", pady=(0, 8))
 
-        hdr = tk.Frame(card, bg=c["control_bg"])
-        hdr.pack(fill="x", padx=12, pady=(10, 4))
-        name = cam.get("name", f"Camera {idx + 1}")
-        name_var = tk.StringVar(value=name)
-        name_ent = tk.Entry(
-            hdr, textvariable=name_var,
-            font=("SF Pro Text", 14, "bold"),
-            bg=c["control_bg"], fg=c["label_primary"],
-            insertbackground=c["label_primary"],
-            relief="flat", bd=0, highlightthickness=0,
-        )
-        name_ent.pack(side="left", fill="x", expand=True)
-        name_var.trace_add("write", lambda *a, i=idx, v=name_var: self._update_camera_field(i, "name", v.get()))
-        name_ent.bind("<FocusOut>", lambda e, i=idx, v=name_var: self._update_camera_field(i, "name", v.get()))
-        name_ent.bind("<Return>", lambda e, i=idx, v=name_var: self._update_camera_field(i, "name", v.get()))
-
-        rm_frame = self._mac_button(
-            hdr, "\u2715", lambda i=idx: self._remove_camera(i),
-            style="default", font_size=12, padx=6, pady=0,
-        )
-        rm_frame.pack(side="right")
-
-        sep = tk.Frame(card, bg=c["entry_border"], height=1)
-        sep.pack(fill="x", padx=12)
-
-        fields_frame = tk.Frame(card, bg=c["control_bg"])
-        fields_frame.pack(fill="x", padx=12, pady=(8, 12))
-        self._camera_field(fields_frame, "Stream URL", "stream_url", cam.get("stream_url", ""), idx)
-        self._camera_field(fields_frame, "Snap URL", "snap_url", cam.get("snap_url", ""), idx)
-
-    def _camera_field(self, parent: tk.Frame, label: str, field: str, value: str, idx: int) -> None:
-        c = self._col
-        tk.Label(parent, text=label, font=("SF Pro Text", 10, "bold"),
-                 fg=c["label_secondary"], bg=c["control_bg"]).pack(anchor="w", pady=(6, 2))
-        var = tk.StringVar(value=value)
-        ent = tk.Entry(
-            parent, textvariable=var, font=("SF Mono", 11),
-            bg=c["entry_bg"], fg=c["label_primary"],
-            insertbackground=c["label_primary"],
-            relief="flat", bd=0,
-            highlightbackground=c["entry_border"],
-            highlightcolor=c["control_active"],
-            highlightthickness=1,
-        )
-        ent.pack(fill="x", ipady=5)
-        ent.bind("<FocusOut>", lambda e, i=idx, f=field, v=var: self._update_camera_field(i, f, v.get()))
-        ent.bind("<Return>", lambda e, i=idx, f=field, v=var: self._update_camera_field(i, f, v.get()))
+        # Initial population
+        self._refresh_streams_list()
 
     def _streams_empty_state(self, parent: tk.Frame) -> None:
         c = self._col
         ph = tk.Frame(parent, bg=c["window_bg"])
         ph.place(relx=0.5, rely=0.38, anchor="center")
         tk.Label(ph, text="No Cameras", font=("SF Pro Text", 16, "bold"),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack()
+                fg=c["label_secondary"], bg=c["window_bg"]).pack()
         tk.Label(ph, text="Add a camera stream to start monitoring.",
-                 font=("SF Pro Text", 12),
-                 fg=c["label_tertiary"], bg=c["window_bg"]).pack(pady=(4, 0))
+                font=("SF Pro Text", 12),
+                fg=c["label_tertiary"], bg=c["window_bg"]).pack(pady=(4, 0))
 
     def _add_camera_from_streams(self) -> None:
         cameras = self._cfg.get("cameras", [])
         cameras.append({"name": f"Camera {len(cameras) + 1}", "stream_url": "", "snap_url": ""})
         self._cfg["cameras"] = cameras
         save_cameras(cameras)
-        self._refresh_streams_tab()
+        self._refresh_streams_list()
 
     def _remove_camera(self, idx: int) -> None:
         cameras = self._cfg.get("cameras", [])
@@ -903,285 +768,151 @@ class SettingsWindow:
             cameras.pop(idx)
         self._cfg["cameras"] = cameras
         save_cameras(cameras)
-        self._refresh_streams_tab()
+        self._refresh_streams_list()
 
-    def _refresh_streams_tab(self) -> None:
-        """Rebuild streams tab only if it's currently visible."""
-        if getattr(self, "_active_tab", None) == "streams":
-            self._select_tab("streams")
-
-    def _update_camera_field(self, idx: int, field: str, value: str) -> None:
+    def _refresh_streams_list(self) -> None:
+        """Refresh the streams list UI."""
+        # Clear existing list
+        for widget in self._streams_list_frame.winfo_children():
+            widget.destroy()
+        
+        c = self._col
         cameras = self._cfg.get("cameras", [])
-        if 0 <= idx < len(cameras):
-            cameras[idx][field] = value
+        
+        if not cameras:
+            self._streams_empty_state(self._streams_list_frame)
+            return
+            
+        # Header
+        header = tk.Frame(self._streams_list_frame, bg=c["window_bg"])
+        header.pack(fill="x", pady=(0, 4))
+        tk.Label(header, text="Name", font=("SF Pro Text", 11, "bold"),
+                fg=c["label_primary"], bg=c["window_bg"], width=18).pack(side="left")
+        tk.Label(header, text="Stream URL", font=("SF Pro Text", 11, "bold"),
+                fg=c["label_primary"], bg=c["window_bg"]).pack(side="left", fill="x", expand=True)
+        tk.Label(header, text="Snap URL", font=("SF Pro Text", 11, "bold"),
+                fg=c["label_primary"], bg=c["window_bg"]).pack(side="left", fill="x", expand=True)
+        tk.Label(header, text="Enabled", font=("SF Pro Text", 11, "bold"),
+                fg=c["label_primary"], bg=c["window_bg"], width=8).pack(side="right")
+        
+        # Stream rows
+        for i, cam in enumerate(cameras):
+            row = tk.Frame(self._streams_list_frame, bg=c["window_bg"])
+            row.pack(fill="x", pady=(2, 0))
+
+            # Name
+            name_var = tk.StringVar(value=cam.get("name", ""))
+            name_entry = tk.Entry(row, textvariable=name_var,
+                                bg=self._col["entry_bg"], fg=self._col["label_primary"],
+                                insertbackground=self._col["label_primary"],
+                                relief="flat", bd=0, highlightthickness=0,
+                                font=("SF Pro Text", 11))
+            name_entry.pack(side="left", ipady=4, padx=(0, 4), fill="x", expand=True)
+            name_entry.bind("<FocusOut>", lambda e, idx=i, var=name_var:
+                          self._update_camera_field(idx, "name", var.get()))
+
+            # Stream URL
+            url_var = tk.StringVar(value=cam.get("stream_url", ""))
+            url_entry = tk.Entry(row, textvariable=url_var,
+                               bg=self._col["entry_bg"], fg=self._col["label_primary"],
+                               insertbackground=self._col["label_primary"],
+                               relief="flat", bd=0, highlightthickness=0,
+                               font=("SF Pro Text", 11))
+            url_entry.pack(side="left", ipady=4, padx=(0, 4), fill="x", expand=True)
+            url_entry.bind("<FocusOut>", lambda e, idx=i, var=url_var:
+                          self._update_camera_field(idx, "stream_url", var.get()))
+
+            # Snap URL
+            snap_var = tk.StringVar(value=cam.get("snap_url", ""))
+            snap_entry = tk.Entry(row, textvariable=snap_var,
+                                bg=self._col["entry_bg"], fg=self._col["label_primary"],
+                                insertbackground=self._col["label_primary"],
+                                relief="flat", bd=0, highlightthickness=0,
+                                font=("SF Pro Text", 11))
+            snap_entry.pack(side="left", ipady=4, padx=(0, 4), fill="x", expand=True)
+            snap_entry.bind("<FocusOut>", lambda e, idx=i, var=snap_var:
+                          self._update_camera_field(idx, "snap_url", var.get()))
+
+            # Enabled toggle
+            enabled_var = tk.BooleanVar(value=cam.get("enabled", True))
+            enabled_check = tk.Checkbutton(row, variable=enabled_var,
+                                         bg=self._col["window_bg"],
+                                         fg=self._col["label_primary"],
+                                         selectcolor=self._col["control_bg"],
+                                         activebackground=self._col["window_bg"],
+                                         activeforeground=self._col["label_primary"])
+            enabled_check.pack(side="right")
+            enabled_check.bind("<Button-1>", lambda e, idx=i, var=enabled_var:
+                             self._update_camera_field(idx, "enabled", var.get()))
+
+            # Remove button
+            rm_btn = tk.Button(row, text="✕", bg=self._col["window_bg"],
+                             fg=self._col["label_secondary"], font=("SF Pro Text", 10),
+                             width=2, height=1, relief="flat", bd=0,
+                             command=lambda idx=i: self._remove_camera(idx))
+            rm_btn.pack(side="right", padx=(4, 0))
+            rm_btn.bind("<Enter>", lambda e, b=rm_btn: b.configure(
+                bg=self._col["label_secondary"], fg=self._col["window_bg"]))
+            rm_btn.bind("<Leave>", lambda e, b=rm_btn: b.configure(
+                bg=self._col["window_bg"], fg=self._col["label_secondary"]))
+
+    def _update_camera_field(self, index: int, field: str, value) -> None:
+        """Update a specific field of a camera config."""
+        cameras = self._cfg.get("cameras", [])
+        if 0 <= index < len(cameras):
+            cameras[index][field] = value
             self._cfg["cameras"] = cameras
             save_cameras(cameras)
+            # Refresh the list to reflect changes
+            if self._active_tab == "streams":
+                self._refresh_streams_list()
 
-    # ── tab: Notifications ──────────────────────────────────────────────
-
+    # ── tab: Notifications ───────────────────────────────────────────
     def _build_notifications(self, parent: tk.Frame) -> None:
         c = self._col
-        self._section_header(parent, "Notifications", "Alerts and sounds")
+        self._section_header(parent, "Notifications", "Alert sounds and Do Not Disturb")
         sf = self._section(parent)
+        
         self._mac_toggle(sf, "Enable Notifications",
-                         "Show macOS notifications for detected persons", "notifications_enabled")
+                        "Show notifications for detected persons", "notifications_enabled")
         self._mac_toggle(sf, "Notify on Family Members",
-                         "Notify when a known family member is detected", "notify_on_family")
+                        "Alert when family members are detected", "notify_on_family")
         self._mac_toggle(sf, "Notify on Unknown Persons",
-                         "Alert when an unknown person is detected", "notify_on_unknown")
-
-        sf2 = self._section(parent, "Sounds")
-        sounds = ["default", "alarm", "basso", "blow", "bottle", "frog",
-                  "funk", "glass", "hero", "morse", "ping", "pop",
-                  "purr", "sosumi", "submarine", "tink"]
-        self._labeled_option(sf2, "Family Member Sound",
+                        "Alert when unknown persons are detected", "notify_on_unknown")
+        
+        # Sound selection
+        sound_frame = tk.LabelFrame(sf, text="Alert Sounds", bg=c["window_bg"], fg=c["label_primary"],
+                                  font=("SF Pro Text", 11, "bold"))
+        sound_frame.pack(fill="x", pady=(0, 12))
+        
+        self._labeled_option(sound_frame, "Family Sound",
                              self._cfg.get("notification_sound_family", "default"),
-                             sounds, lambda v: self._set("notification_sound_family", v))
-        self._labeled_option(sf2, "Unknown Person Alert",
+                             ["default", "sosumi", "pop", "funk", "glass", "hero", "morse", "submarine"],
+                             lambda v: self._set("notification_sound_family", v))
+        self._labeled_option(sound_frame, "Unknown Sound",
                              self._cfg.get("notification_sound_alert", "alarm"),
-                             sounds, lambda v: self._set("notification_sound_alert", v))
-
-        sf3 = self._section(parent, "Do Not Disturb Schedule")
-        self._labeled_time_entry(sf3, "Start (HH:MM)",
-                                 self._cfg.get("notification_dnd_start", ""),
-                                 "notification_dnd_start")
-        self._labeled_time_entry(sf3, "End (HH:MM)",
-                                 self._cfg.get("notification_dnd_end", ""),
-                                 "notification_dnd_end")
-
-    # ── tab: Advanced ───────────────────────────────────────────────────
-
-    def _build_advanced(self, parent: tk.Frame) -> None:
-        c = self._col
-        self._section_header(parent, "Advanced", "Updates, power & networking")
-        sf = self._section(parent)
-        self._mac_toggle(sf, "Auto-Update",
-                         "Check for updates every 6 hours", "auto_update")
-        self._mac_toggle(sf, "Error Reporting",
-                         "Send error reports to GitHub Issues automatically", "error_reporting")
+                             ["default", "sosumi", "pop", "funk", "glass", "hero", "morse", "submarine", "bouquet", "alarm"],
+                             lambda v: self._set("notification_sound_alert", v))
         
-        # ── MQTT Configuration ──────────────────────────────────────────────
-        mqtt_sf = self._section(parent, "MQTT")
-        self._mac_toggle(mqtt_sf, "Enable MQTT",
-                         "Publish detection events to MQTT broker", "mqtt_enabled")
+        # Do Not Disturb
+        dnd_frame = tk.LabelFrame(sf, text="Do Not Disturb", bg=c["window_bg"], fg=c["label_primary"],
+                                font=("SF Pro Text", 11, "bold"))
+        dnd_frame.pack(fill="x", pady=(0, 12))
         
-        mqtt_host_var = tk.StringVar(value=self._cfg.get("mqtt_broker", ""))
-        mqtt_port_var = tk.StringVar(value=str(self._cfg.get("mqtt_port", 1883)))
-        mqtt_user_var = tk.StringVar(value=self._cfg.get("mqtt_username", ""))
-        mqtt_pass_var = tk.StringVar(value=self._cfg.get("mqtt_password", ""))
-        mqtt_topic_var = tk.StringVar(value=self._cfg.get("mqtt_topic_prefix", "clairvoyant"))
-        
-        row1 = tk.Frame(mqtt_sf, bg=c["window_bg"])
-        row1.pack(fill="x", pady=(6, 0))
-        tk.Label(row1, text="Broker", font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        host_ent = tk.Entry(row1, textvariable=mqtt_host_var,
-                            bg=c["entry_bg"], fg=c["label_primary"],
-                            insertbackground=c["label_primary"],
-                            font=("SF Mono", 12),
-                            relief="flat", bd=0,
-                            highlightbackground=c["entry_border"],
-                            highlightcolor=c["control_active"],
-                            highlightthickness=1)
-        host_ent.pack(side="right", ipadx=6, ipady=4)
-        
-        row2 = tk.Frame(mqtt_sf, bg=c["window_bg"])
-        row2.pack(fill="x", pady=(4, 0))
-        tk.Label(row2, text="Port", font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        port_ent = tk.Entry(row2, textvariable=mqtt_port_var,
-                            bg=c["entry_bg"], fg=c["label_primary"],
-                            insertbackground=c["label_primary"],
-                            font=("SF Mono", 12),
-                            relief="flat", bd=0,
-                            highlightbackground=c["entry_border"],
-                            highlightcolor=c["control_active"],
-                            highlightthickness=1)
-        port_ent.pack(side="right", ipadx=6, ipady=4)
-        
-        row3 = tk.Frame(mqtt_sf, bg=c["window_bg"])
-        row3.pack(fill="x", pady=(4, 0))
-        tk.Label(row3, text="Username", font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        user_ent = tk.Entry(row3, textvariable=mqtt_user_var,
-                            bg=c["entry_bg"], fg=c["label_primary"],
-                            insertbackground=c["label_primary"],
-                            font=("SF Mono", 12),
-                            relief="flat", bd=0,
-                            highlightbackground=c["entry_border"],
-                            highlightcolor=c["control_active"],
-                            highlightthickness=1)
-        user_ent.pack(side="right", ipadx=6, ipady=4)
-        
-        row4 = tk.Frame(mqtt_sf, bg=c["window_bg"])
-        row4.pack(fill="x", pady=(4, 0))
-        tk.Label(row4, text="Password", font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        pass_ent = tk.Entry(row4, textvariable=mqtt_pass_var,
-                            bg=c["entry_bg"], fg=c["label_primary"],
-                            insertbackground=c["label_primary"],
-                            font=("SF Mono", 12),
-                            relief="flat", bd=0,
-                            highlightbackground=c["entry_border"],
-                            highlightcolor=c["control_active"],
-                            highlightthickness=1,
-                            show="*")
-        pass_ent.pack(side="right", ipadx=6, ipady=4)
-        
-        row5 = tk.Frame(mqtt_sf, bg=c["window_bg"])
-        row5.pack(fill="x", pady=(4, 0))
-        tk.Label(row5, text="Topic Prefix", font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        topic_ent = tk.Entry(row5, textvariable=mqtt_topic_var,
-                             bg=c["entry_bg"], fg=c["label_primary"],
-                             insertbackground=c["label_primary"],
-                             font=("SF Mono", 12),
-                             relief="flat", bd=0,
-                             highlightbackground=c["entry_border"],
-                             highlightcolor=c["control_active"],
-                             highlightthickness=1)
-        topic_ent.pack(side="right", ipadx=6, ipady=4)
-        
-        # Bind field changes to save
-        def _on_mqtt_field_save():
-            try:
-                port = int(mqtt_port_var.get().strip())
-            except ValueError:
-                port = 1883
-            self._set("mqtt_broker", mqtt_host_var.get().strip())
-            self._set("mqtt_port", port)
-            self._set("mqtt_username", mqtt_user_var.get().strip())
-            self._set("mqtt_password", mqtt_pass_var.get())
-            self._set("mqtt_topic_prefix", mqtt_topic_var.get().strip())
-        
-        for entry in [host_ent, port_ent, user_ent, pass_ent, topic_ent]:
-            entry.bind("<FocusOut>", lambda e: _on_mqtt_field_save())
-            entry.bind("<Return>", lambda e: _on_mqtt_field_save())
+        self._labeled_time_entry(dnd_frame, "Start Time",
+                                self._cfg.get("notification_dnd_start", "22:00"),
+                                lambda v: self._set("notification_dnd_start", v))
+        self._labeled_time_entry(dnd_frame, "End Time",
+                                self._cfg.get("notification_dnd_end", "06:00"),
+                                lambda v: self._set("notification_dnd_end", v))
 
-        # ── Battery Configuration ──────────────────────────────────────────────
-        battery_sf = self._section(parent, "Battery")
-        self._mac_toggle(battery_sf, "Pause on Battery",
-                         "Pause recognition when on battery power", "pause_on_battery")
-        self._mac_toggle(battery_sf, "Pause When Away",
-                         "Pause when not connected to home WiFi", "pause_when_away")
-        
-        poll_interval_var = tk.StringVar(value=str(self._cfg.get("battery_poll_interval", 30)))
-        row6 = tk.Frame(battery_sf, bg=c["window_bg"])
-        row6.pack(fill="x", pady=(6, 0))
-        tk.Label(row6, text="Poll Interval (seconds)", font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        poll_ent = tk.Entry(row6, textvariable=poll_interval_var,
-                            bg=c["entry_bg"], fg=c["label_primary"],
-                            insertbackground=c["label_primary"],
-                            font=("SF Mono", 12),
-                            relief="flat", bd=0,
-                            highlightbackground=c["entry_border"],
-                            highlightcolor=c["control_active"],
-                            highlightthickness=1)
-        poll_ent.pack(side="right", ipadx=6, ipady=4)
-        
-        def _on_battery_field_save():
-            try:
-                interval = int(poll_interval_var.get().strip())
-            except ValueError:
-                interval = 30
-            self._set("battery_poll_interval", interval)
-        
-        poll_ent.bind("<FocusOut>", lambda e: _on_battery_field_save())
-        poll_ent.bind("<Return>", lambda e: _on_battery_field_save())
-
-        # ── Home WiFi list (käyttäjäystävällinen list-view) ──────────────
-        sf2 = self._section(parent, "Home WiFi")
-        self._home_ssids_list: list[str] = []
-        raw = self._cfg.get("home_ssids", "")
-        if isinstance(raw, str):
-            self._home_ssids_list = [s.strip() for s in raw.split(",") if s.strip()]
-        elif isinstance(raw, list):
-            self._home_ssids_list = list(raw)
-
-        # Listbox current SSIDs
-        list_frame = tk.Frame(sf2, bg=c["window_bg"])
-        list_frame.pack(fill="x", pady=(4, 0))
-        self._ssid_lb = tk.Listbox(
-            list_frame, height=4, bg=c["entry_bg"], fg=c["label_primary"],
-            highlightbackground=c["entry_border"], highlightthickness=1,
-            relief="flat", bd=0, selectbackground=c["control_active"],
-            selectforeground=c["label_primary"], font=("SF Mono", 12),
-        )
-        self._ssid_lb.pack(side="left", fill="x", expand=True)
-        for ssid in self._home_ssids_list:
-            self._ssid_lb.insert("end", ssid)
-
-        # Delete button
-        del_btn = self._mac_button(
-            list_frame, "✕", self._delete_selected_ssid,
-            style="destructive", padx=8, pady=2, font_size=12,
-        )
-        del_btn.pack(side="right", padx=(6, 0))
-
-        # Add row: Entry + Add button
-        add_frame = tk.Frame(sf2, bg=c["window_bg"])
-        add_frame.pack(fill="x", pady=(4, 0))
-        self._ssid_entry_var = tk.StringVar()
-        ssid_ent = tk.Entry(
-            add_frame, textvariable=self._ssid_entry_var,
-            bg=c["entry_bg"], fg=c["label_primary"],
-            insertbackground=c["label_primary"],
-            font=("SF Mono", 12),
-            relief="flat", bd=0,
-            highlightbackground=c["entry_border"],
-            highlightcolor=c["control_active"],
-            highlightthickness=1,
-        )
-        ssid_ent.pack(side="left", fill="x", expand=True, ipadx=6, ipady=4)
-
-        # Enter key saves immediately
-        def _add_ssid_enter(event=None):
-            self._add_ssid()
-        ssid_ent.bind("<Return>", _add_ssid_enter)
-
-        add_btn = self._mac_button(
-            add_frame, "Add", self._add_ssid,
-            style="primary", padx=12, pady=4, font_size=12,
-        )
-        add_btn.pack(side="right", padx=(6, 0))
-
-        self._ssid_status_var = tk.StringVar(value="")
-        tk.Label(sf2, textvariable=self._ssid_status_var,
-                 font=("SF Pro Text", 10),
-                 bg=c["window_bg"], fg=c["label_tertiary"]).pack(anchor="w", pady=(2, 0))
-
-        # ── Test Notifications (v5.2.0) ─────────────────────────────
-        self._section_header(parent, "Test Notifications", "Verify alert delivery", pad_top=24)
-        test_sf = self._section(parent)
-        test_row = tk.Frame(test_sf, bg=c["window_bg"])
-        test_row.pack(fill="x", pady=(8, 0))
-
-        test_family_btn = self._mac_button(
-            test_row, "Test Notification",
-            self._test_family_notification, style="primary", padx=12, pady=4,
-        )
-        test_family_btn.pack(side="left", padx=(0, 12))
-
-        test_alert_btn = self._mac_button(
-            test_row, "Test Alert",
-            self._test_alert_notification, style="destructive", padx=12, pady=4,
-        )
-        test_alert_btn.pack(side="left")
-
-        self._test_status_var = tk.StringVar(value="")
-        tk.Label(test_sf, textvariable=self._test_status_var,
-                 font=("SF Pro Text", 11),
-                 bg=c["window_bg"], fg=c["label_secondary"]).pack(anchor="w", pady=(8, 0))
-
-    # ── tab: Models ─────────────────────────────────────────────────────
-
+    # ── tab: Models ──────────────────────────────────────────────────
     MODEL_VERSIONS = {
-        "yolov8n.onnx": "v8.0",
-        "det_10g.onnx": "v1.0",
-        "w600k_r50.onnx": "v1.0",
+        "yolov8n.onnx": "1",
+        "det_10g.onnx": "1", 
+        "w600k_r50.onnx": "1",
     }
-
+    
     MODEL_URLS = {
         "yolov8n.onnx": "https://github.com/petekaik/clairvoyant-optics/releases/download/models-v1/yolov8n.onnx",
         "det_10g.onnx": "https://github.com/petekaik/clairvoyant-optics/releases/download/models-v1/det_10g.onnx",
@@ -1230,201 +961,175 @@ class SettingsWindow:
         self._model_status_labels = {}
         self._model_buttons = {}
         
-        for name, filename, size in models:
+        for display_name, filename, size_mb in models:
+            # Model row
             row = tk.Frame(model_sf, bg=c["window_bg"])
-            row.pack(fill="x", pady=(4, 0))
+            row.pack(fill="x", pady=(0, 8))
             
-            # Model info
+            # Info
             info_frame = tk.Frame(row, bg=c["window_bg"])
-            info_frame.pack(side="left", fill="x", expand=True)
-            tk.Label(info_frame, text=name, font=("SF Pro Text", 12, "bold"),
-                     fg=c["label_primary"], bg=c["window_bg"]).pack(anchor="w")
-            tk.Label(info_frame, text=f"{filename} ({size} MB)", font=("SF Pro Text", 10),
-                     fg=c["label_secondary"], bg=c["window_bg"]).pack(anchor="w")
+            info_frame.pack(side="left", fill="x", expand=True, padx=(0, 12))
             
-            # Status label
-            status_var = tk.StringVar(value="Not Downloaded")
+            tk.Label(info_frame, text=display_name, font=("SF Pro Text", 11, "bold"),
+                    fg=c["label_primary"], bg=c["window_bg"]).pack(anchor="w")
+            tk.Label(info_frame, text=f"{size_mb} MB {self._model_version_label(filename)}",
+                    font=("SF Pro Text", 9),
+                    fg=c["label_tertiary"], bg=c["window_bg"]).pack(anchor="w")
+            
+            # Status
+            status_var = tk.StringVar(value="Checking...")
             self._model_status_labels[filename] = status_var
-            status_label = tk.Label(row, textvariable=status_var, font=("SF Pro Text", 10),
-                                    fg=c["label_secondary"], bg=c["window_bg"])
-            status_label.pack(side="left", padx=(10, 0))
+            status_label = tk.Label(row, textvariable=status_var,
+                                  font=("SF Pro Text", 10),
+                                  bg=c["window_bg"], fg=self._col["label_secondary"],
+                                  width=12)
+            status_label.pack(side="left")
             
-            # Download button
-            btn = self._mac_button(
-                row, "Download", 
-                lambda f=filename: self._download_model(f),
-                style="primary", padx=12, pady=2, font_size=11
-            )
-            self._model_buttons[filename] = btn
+            # Button
+            btn = tk.Button(row, text="Download", font=("SF Pro Text", 10),
+                          bg=self._col["btn_bg"], fg=self._col["label_primary"],
+                          activebackground=self._col["btn_hover"],
+                          activeforeground=self._col["label_primary"],
+                          relief="flat", bd=0, padx=12, pady=4,
+                          width=10)
             btn.pack(side="right")
-        
-        # Download all button
-        all_btn = self._mac_button(
-            model_sf, "Download All Models", 
-            self._download_all_models,
-            style="primary", padx=12, pady=4, font_size=12
-        )
-        all_btn.pack(pady=(10, 0))
-        
-        # Model Settings section
-        self._section_header(parent, "Model Settings", "Detection thresholds and timing", pad_top=24)
-        settings_sf = self._section(parent)
-        
-        # Person detection confidence
-        self._labeled_slider(settings_sf, "Person Detection Confidence",
-                            self._cfg.get("person_confidence", 0.5),
-                            0.0, 1.0, 0.05,
-                            lambda v: self._set("person_confidence", v))
-        
-        # Face detection confidence
-        self._labeled_slider(settings_sf, "Face Detection Confidence",
-                            self._cfg.get("face_confidence", 0.7),
-                            0.0, 1.0, 0.05,
-                            lambda v: self._set("face_confidence", v))
-        
-        # Face recognition threshold
-        self._labeled_slider(settings_sf, "Face Recognition Threshold",
-                            self._cfg.get("recognition_threshold", 0.6),
-                            0.0, 1.0, 0.05,
-                            lambda v: self._set("recognition_threshold", v))
-        
-        # Frame interval
-        self._labeled_entry(settings_sf, "Frame Interval (seconds)",
-                           str(self._cfg.get("frame_interval", 0.5)),
-                           lambda v: self._set("frame_interval", float(v) if v else 0.5))
-        
-        # Debounce seconds
-        self._labeled_entry(settings_sf, "Debounce Time (seconds)",
-                           str(self._cfg.get("debounce_seconds", 2)),
-                           lambda v: self._set("debounce_seconds", int(v) if v else 2))
-
-    def _set_btn_text(self, btn: tk.Frame, text: str) -> None:
-        """Update _mac_button label text. btn is the outer Frame."""
-        for child in btn.winfo_children():
-            for grandchild in child.winfo_children():
-                if isinstance(grandchild, tk.Label):
-                    grandchild.configure(text=text)
-                    return
-
-    def _download_model(self, model_name: str) -> None:
-        """Download a specific model in background thread — always direct."""
-        def _do_download():
-            try:
-                url = self.MODEL_URLS.get(model_name)
-                if not url:
-                    self._root.after(0, lambda: self._model_status_labels[model_name].set("Error: no URL"))
-                    self._root.after(0, lambda: self._set_btn_text(self._model_buttons[model_name], "Retry"))
-                    return
-                import urllib.request, os
-                models_dir = self._models_dir
-                models_dir.mkdir(parents=True, exist_ok=True)
-                dest = models_dir / model_name
-                tmp = dest.with_suffix(".part")
-                if tmp.exists():
-                    try:
-                        os.remove(tmp)
-                    except OSError:
-                        pass
-                def _reporthook(b, bs, total):
-                    if total > 0:
-                        pct = min(b * bs / total * 100, 99.9)
-                        self._root.after(0, lambda p=pct: self._model_status_labels[model_name].set(
-                            f"Downloading ({p:.0f}%)"))
-                urllib.request.urlretrieve(url, tmp, reporthook=_reporthook)
-                os.replace(str(tmp), str(dest))
-                self._root.after(0, lambda: self._model_status_labels[model_name].set(
-                    "Complete " + self._model_version_label(model_name)))
-                self._root.after(0, lambda: self._set_btn_text(self._model_buttons[model_name], "Downloaded"))
-            except Exception as e:
-                self._root.after(0, lambda: self._model_status_labels[model_name].set(f"Error: {str(e)}"))
-                self._root.after(0, lambda: self._set_btn_text(self._model_buttons[model_name], "Retry"))
-        import threading
-        t = threading.Thread(target=_do_download, daemon=True)
-        t.start()
-        self._model_status_labels[model_name].set("Starting...")
-        self._set_btn_text(self._model_buttons[model_name], "Downloading")
-
-    def _download_all_models(self) -> None:
-        """Download all missing models via direct download in background threads."""
-        for model_name in self._model_status_labels.keys():
-            self._download_model(model_name)
-
-        # Start periodic filesystem status check
-        self._root.after(500, self._auto_download_missing)
-        self._root.after(500, self._refresh_ml_status)
-        self._ml_poll_id = None
+            self._model_buttons[filename] = btn
+            
+            # Hover effects
+            btn.bind("<Enter>", lambda e, b=btn: b.configure(
+                bg=self._col["btn_hover"]))
+            btn.bind("<Leave>", lambda e, b=btn: b.configure(
+                bg=self._col["btn_bg"] if not self._download_in_progress.get(filename, False) 
+                else self._col["btn_active"]))
+            
+            # Command will be set after checking status
+            
+        # Check initial status
+        self._refresh_ml_status()
 
     def _refresh_ml_status(self) -> None:
-        """Refresh model download status from filesystem."""
-        try:
-            has_active = False
-            for model_name in self._model_status_labels:
-                need, ver = self._model_needs_download(model_name)
-                if need:
-                    # Check if a .part file exists (active download)
-                    part_path = self._models_dir / f"{model_name}.part"
-                    if part_path.exists():
-                        has_active = True
-                        try:
-                            sz = part_path.stat().st_size
-                            self._model_status_labels[model_name].set(f"Downloading ({sz//1024} KB)")
-                        except OSError:
-                            self._model_status_labels[model_name].set("Downloading...")
-                    else:
-                        self._model_status_labels[model_name].set("Not Downloaded")
-                        self._set_btn_text(self._model_buttons[model_name], "Download")
+        """Check status of all models and update UI."""
+        if not hasattr(self, '_model_status_labels'):
+            return
+            
+        c = self._col
+        self._download_in_progress = getattr(self, '_download_in_progress', {})
+        
+        for filename, status_var in self._model_status_labels.items():
+            needs_dl, version_str = self._model_needs_download(filename)
+            button = self._model_buttons[filename]
+            
+            if needs_dl:
+                status_var.set("Not Downloaded")
+                if self._download_in_progress.get(filename, False):
+                    status_var.set("Downloading...")
+                    button.configure(state="disabled", bg=self._col["label_tertiary"],
+                                   fg=self._col["label_secondary"])
                 else:
-                    self._model_status_labels[model_name].set("Complete " + ver)
-                    self._set_btn_text(self._model_buttons[model_name], "Downloaded")
-            interval = 1000 if has_active else 3000
-            self._ml_poll_id = self._root.after(interval, self._refresh_ml_status)
-        except Exception:
-            self._ml_poll_id = self._root.after(3000, self._refresh_ml_status)
+                    button.configure(state="normal", text="Download",
+                                   bg=self._col["btn_bg"], fg=self._col["label_primary"],
+                                   command=lambda f=filename: self._download_model(f))
+            else:
+                status_var.set(f"Downloaded {version_str}")
+                button.configure(state="disabled", text="Downloaded",
+                               bg=self._col["label_tertiary"], fg=self._col["label_secondary"])
 
-    # ── tab: Faces ──────────────────────────────────────────────────────
+    def _download_model(self, model_name: str) -> None:
+        """Start downloading a model in a background thread."""
+        if not hasattr(self, '_download_in_progress'):
+            self._download_in_progress = {}
+            
+        if self._download_in_progress.get(model_name, False):
+            return  # Already downloading
+            
+        # Update UI
+        self._download_in_progress[model_name] = True
+        self._refresh_ml_status()
+        
+        # Start download in background thread
+        import threading
+        thread = threading.Thread(target=self._download_model_thread, 
+                                args=(model_name,), daemon=True)
+        thread.start()
 
+    def _download_model_thread(self, model_name: str) -> None:
+        """Download model in background thread."""
+        try:
+            from src.service.ml_manager import MLManager
+            import time
+            
+            # Create MLManager instance just for downloading
+            ml = MLManager(config=self._cfg, models_dir=self._models_dir)
+            
+            # Start download
+            success = ml.download_model(model_name)
+            
+            # Update UI on main thread
+            def update_ui():
+                self._download_in_progress[model_name] = False
+                self._refresh_ml_status()
+                if success:
+                    self._set_status(f"Downloaded {model_name}")
+                else:
+                    self._set_status(f"Failed to download {model_name}")
+            
+            self._root.after(0, update_ui)
+            
+        except Exception as e:
+            def update_ui():
+                self._download_in_progress[model_name] = False
+                self._refresh_ml_status()
+                self._set_status(f"Error: {str(e)}")
+            self._root.after(0, update_ui)
+
+    def _set_status(self, message: str) -> None:
+        """Set temporary status message."""
+        # Simple implementation - could be enhanced
+        pass
+
+    # ── tab: Faces ───────────────────────────────────────────────────
     def _build_faces(self, parent: tk.Frame) -> None:
         c = self._col
-        # Faces list section
-        faces_sf = self._section(parent, "Registered Faces")
-        
-        # Header row
-        header = tk.Frame(faces_sf, bg=c["window_bg"])
-        header.pack(fill="x", pady=(0, 6))
+        self._section_header(parent, "Faces", "Manage enrolled faces")
+        sf = self._section(parent)
+
+        # Header
+        header = tk.Frame(sf, bg=c["window_bg"])
+        header.pack(fill="x", pady=(0, 8))
         tk.Label(header, text="Name", font=("SF Pro Text", 11, "bold"),
-                 fg=c["label_primary"], bg=c["window_bg"], width=15).pack(side="left")
+                fg=c["label_primary"], bg=c["window_bg"], width=15).pack(side="left")
         tk.Label(header, text="Camera", font=("SF Pro Text", 11, "bold"),
-                 fg=c["label_primary"], bg=c["window_bg"], width=15).pack(side="left")
+                fg=c["label_primary"], bg=c["window_bg"], width=8).pack(side="left")
         tk.Label(header, text="Samples", font=("SF Pro Text", 11, "bold"),
-                 fg=c["label_primary"], bg=c["window_bg"], width=10).pack(side="left")
+                fg=c["label_primary"], bg=c["window_bg"], width=10).pack(side="left")
         tk.Label(header, text="Last Seen", font=("SF Pro Text", 11, "bold"),
-                 fg=c["label_primary"], bg=c["window_bg"]).pack(side="left", expand=True)
-        
+                fg=c["label_primary"], bg=c["window_bg"]).pack(side="left", expand=True)
+
         # Faces list container
-        self._faces_list_frame = tk.Frame(faces_sf, bg=c["window_bg"])
+        self._faces_list_frame = tk.Frame(sf, bg=c["window_bg"])
         self._faces_list_frame.pack(fill="both", expand=True, pady=(0, 10))
-        
+
         # Enroll new face section
         enroll_sf = self._section(parent, "Enroll New Face")
-        
+
         # Name entry
         self._face_name_var = tk.StringVar()
         self._labeled_entry(enroll_sf, "Name", "", 
                            lambda v: self._face_name_var.set(v))
-        
+
         # Capture button
         self._enroll_status_var = tk.StringVar(value="Ready to enroll")
         tk.Label(enroll_sf, textvariable=self._enroll_status_var,
                  font=("SF Pro Text", 11),
-                 bg=c["window_bg"], fg=c["label_secondary"]).pack(anchor="w", pady=(8, 0))
-        
+                 bg=c["window_bg"], fg=c[("label_secondary")]).pack(anchor="w", pady=(8, 0))
+
         self._capture_btn = self._mac_button(
             enroll_sf, "Capture from Camera", 
             self._capture_face,
             style="primary", padx=12, pady=4, font_size=12
         )
         self._capture_btn.pack(pady=(4, 0))
-        
+
         # Refresh faces list
         self._refresh_faces()
 
@@ -1433,7 +1138,7 @@ class SettingsWindow:
         # Clear existing list
         for widget in self._faces_list_frame.winfo_children():
             widget.destroy()
-            
+        
         c = self._col
         try:
             result = _ipc_call("faces.list")
@@ -1452,7 +1157,7 @@ class SettingsWindow:
                                 fg=c["label_primary"], bg=c["window_bg"]).pack(side="left", width=15)
                         tk.Label(row, text=face.get("camera", "Any"), 
                                 font=("SF Pro Text", 10),
-                                fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left", width=15)
+                                fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left", width=8)
                         tk.Label(row, text=str(face.get("samples", 0)), 
                                 font=("SF Pro Text", 10),
                                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left", width=10)
@@ -1468,339 +1173,353 @@ class SettingsWindow:
                         )
                         del_btn.pack(side="right")
             else:
-                tk.Label(self._faces_list_frame, text="Error loading faces", 
+                tk.Label(self._faces_list_frame, text="Unable to load faces", 
                          font=("SF Pro Text", 11),
                          fg=c["label_secondary"], bg=c["window_bg"]).pack()
-        except Exception as e:
-            tk.Label(self._faces_list_frame, text=f"Error: {str(e)}", 
+        except Exception:
+            tk.Label(self._faces_list_frame, text="Error loading faces", 
                      font=("SF Pro Text", 11),
                      fg=c["label_secondary"], bg=c["window_bg"]).pack()
 
-    def _delete_face(self, name: str) -> None:
-        """Delete a registered face."""
-        try:
-            _ipc_call("faces.delete", {"name": name})
-            self._refresh_faces()  # Refresh the list
-        except Exception as e:
-            # In a real implementation we'd show an error to the user
-            pass
-
     def _capture_face(self) -> None:
-        """Capture a new face for enrollment."""
+        """Capture a face from camera for enrollment."""
         name = self._face_name_var.get().strip()
         if not name:
+            self._enroll_status_var.set("Please enter a name")
             self._enroll_status_var.set("Please enter a name")
             return
             
         self._enroll_status_var.set("Capturing...")
-        self._set_btn_text(self._capture_btn, "Capturing...")
+        self._capture_btn.configure(state="disabled")
         
-        try:
-            # In a real implementation this would capture from camera
-            result = _ipc_call("faces.enroll", {"name": name})
-            if result and result.get("enrolled"):
-                self._enroll_status_var.set(f"Enrolled: {name}")
-                self._refresh_faces()  # Refresh the list
-            else:
-                self._enroll_status_var.set(f"Error: enrollment failed")
-        except Exception as e:
-            self._enroll_status_var.set(f"Error: {str(e)}")
-        finally:
-            self._set_btn_text(self._capture_btn, "Capture from Camera")
+        # Call IPC to capture face
+        def capture_thread():
+            try:
+                result = _ipc_call("faces.enroll", {"name": name})
+                def update_ui():
+                    self._capture_btn.configure(state="normal")
+                    if result and "result" in result:
+                        self._enroll_status_var.set(f"Enrolled '{name}' successfully")
+                        self._face_name_var.set("")  # Clear name field
+                        self._refresh_faces()  # Refresh list
+                    else:
+                        error_msg = result.get("error", {}).get("message", "Unknown error") if result else "No response"
+                        self._enroll_status_var.set(f"Failed: {error_msg}")
+                self._root.after(0, update_ui)
+            except Exception as e:
+                def update_ui():
+                    self._capture_btn.configure(state="normal")
+                    self._enroll_status_var.set(f"Error: {str(e)}")
+                self._root.after(0, update_ui)
+        
+        import threading
+        thread = threading.Thread(target=capture_thread, daemon=True)
+        thread.start()
 
-    # ── IPC helpers ─────────────────────────────────────────────────────
-
-    def _check_dnd_times(self) -> None:
-        """Validate DND times and update UI indicators."""
-        # In a real implementation we would check if the times are valid
-        # For now we'll just pass
-        pass
-
-    def _send_test_notification(self, title: str, subtitle: str, message: str,
-                                sound_key: str = "sound_family") -> None:
-        """Send a macOS notification or notify via IPC daemon."""
-        # Try IPC: call daemon to send notification
-        result = _ipc_call("config.get", {"section": "notifications"})
-        if result:
-            # IPC daemon available — use test_notify with configured sound
-            test_resp = _ipc_call("test_notify", {
-                "title": title, "subtitle": subtitle, "message": message,
-                "sound_key": sound_key,
-            })
-            if test_resp:
-                msg = test_resp.get("message", "Notification sent via daemon")
-                self._test_status_var.set(f"✅ {msg}")
-                return
-
-        # Fallback: use rumps or subprocess osascript
-        try:
-            import subprocess
-            script = f'''
-            display notification "{message}" with title "{title}" subtitle "{subtitle}" sound name "default"
-            '''
-            subprocess.run(["osascript", "-e", script], timeout=3, check=False)
-            self._test_status_var.set("✅ Notification sent")
-        except Exception as e:
-            self._test_status_var.set(f"❌ Failed: {e}")
-
-    def _test_family_notification(self) -> None:
-        self._send_test_notification(
-            "Clairvoyant-Optics",
-            "Family Member Detected",
-            "👤 Pomo detected on Camera 1",
-            sound_key="sound_family",
-        )
-
-    def _test_alert_notification(self) -> None:
-        self._send_test_notification(
-            "Clairvoyant-Optics",
-            "⚠ Unknown Person Alert",
-            "Unknown person detected on Camera 1!",
-            sound_key="sound_alert",
-        )
-
-    # ── Home WiFi list helpers ───────────────────────────────────────────
-
-    def _add_ssid(self) -> None:
-        name = self._ssid_entry_var.get().strip()
+    def _delete_face(self, name: str) -> None:
+        """Delete a face from the database."""
         if not name:
-            self._ssid_status_var.set("⏎ Enter an SSID name")
             return
-        if name in self._home_ssids_list:
-            self._ssid_status_var.set(f"⚠ SSID '{name}' already in list")
-            return
-        self._home_ssids_list.append(name)
-        self._ssid_lb.insert("end", name)
-        self._ssid_entry_var.set("")
-        self._ssid_status_var.set(f"✅ Added '{name}'")
-        self._set("home_ssids", ", ".join(self._home_ssids_list))
+            
+        def delete_thread():
+            try:
+                result = _ipc_call("faces.delete", {"name": name})
+                def update_ui():
+                    if result and "result" in result:
+                        self._refresh_faces()  # Refresh list
+                    else:
+                        error_msg = result.get("error", {}).get("message", "Unknown error") if result else "No response"
+                        # Show error - could use a dialog
+                        pass
+                self._root.after(0, update_ui)
+            except Exception as e:
+                def update_ui():
+                    # Show error
+                    pass
+                self._root.after(0, update_ui)
+        
+        import threading
+        thread = threading.Thread(target=delete_thread, daemon=True)
+        thread.start()
 
-    def _delete_selected_ssid(self) -> None:
-        sel = self._ssid_lb.curselection()
-        if not sel:
-            self._ssid_status_var.set("⚠ Select an SSID to remove")
-            return
-        idx = sel[0]
-        removed = self._home_ssids_list.pop(idx)
-        self._ssid_lb.delete(idx)
-        self._ssid_status_var.set(f"🗑 Removed '{removed}'")
-        self._set("home_ssids", ", ".join(self._home_ssids_list))
-
-    # ── reusable UI primitives ──────────────────────────────────────────
-
-    def _section_header(self, parent: tk.Frame, title: str, subtitle: str = "",
-                        pad_top: int = 20) -> None:
+    # ── tab: Advanced ────────────────────────────────────────────────
+    def _build_advanced(self, parent: tk.Frame) -> None:
         c = self._col
-        hdr = tk.Frame(parent, bg=c["window_bg"], padx=20)
-        hdr.pack(fill="x", pady=(pad_top, 2))
-        tk.Label(hdr, text=title, font=("SF Pro Text", 22, "bold"),
-                 fg=c["label_primary"], bg=c["window_bg"]).pack(anchor="w")
-        if subtitle:
-            tk.Label(hdr, text=subtitle, font=("SF Pro Text", 13),
-                     fg=c["label_secondary"], bg=c["window_bg"]).pack(anchor="w", pady=(2, 0))
+        self._section_header(parent, "Advanced", "System and developer options")
+        sf = self._section(parent)
+        
+        # Battery optimization
+        battery_frame = tk.LabelFrame(sf, text="Battery Optimization", bg=c["window_bg"], fg=c["label_primary"],
+                                    font=("SF Pro Text", 11, "bold"))
+        battery_frame.pack(fill="x", pady=(0, 12))
+        
+        self._mac_toggle(battery_frame, "Pause on Battery",
+                        "Stop processing when running on battery", "pause_on_battery")
+        self._mac_toggle(battery_frame, "Pause When Away",
+                        "Stop processing when away from known WiFi networks", "pause_when_away")
+        self._labeled_option(battery_frame, "Poll Interval (seconds)",
+                             self._cfg.get("battery_poll_interval", 30),
+                             [10, 15, 20, 30, 60, 120],
+                             lambda v: self._set("battery_poll_interval", v))
+        
+        # Home WiFi SSIDs
+        wifi_frame = tk.LabelFrame(sf, text="Known WiFi Networks", bg=c["window_bg"], fg=c["label_primary"],
+                                 font=("SF Pro Text", 11, "bold"))
+        wifi_frame.pack(fill="x", pady=(0, 12))
+        
+        self._labeled_entry(wifi_frame, "SSIDs (comma-separated)",
+                           self._cfg.get("home_ssids", ""),
+                           lambda v: self._set("home_ssids", v))
+        
+        # Telemetry
+        tel_frame = tk.LabelFrame(sf, text="Telemetry", bg=c["window_bg"], fg=c["label_primary"],
+                                font=("SF Pro Text", 11, "bold"))
+        tel_frame.pack(fill="x", pady=(0, 12))
+        
+        self._mac_toggle(tel_frame, "Share Usage Statistics",
+                        "Help improve the app by sharing anonymous usage data", "auto_update")
+        self._mac_toggle(tel_frame, "Share Error Reports",
+                        "Automatically send crash reports to improve stability", "error_reporting")
+        
+        # Model storage location
+        models_frame = tk.LabelFrame(sf, text="Model Storage", bg=c["window_bg"], fg=c["label_primary"],
+                                   font=("SF Pro Text", 11, "bold"))
+        models_frame.pack(fill="x", pady=(0, 12))
+        
+        self._labeled_entry(models_frame, "Models Directory",
+                           self._cfg.get("models_dir", "~/.clairvoyant-optics/models"),
+                           lambda v: self._set("models_dir", v))
 
-    def _section(self, parent: tk.Frame, label: str = "") -> tk.Frame:
+    # ── helpers ────────────────────────────────────────────────────────
+    def _section_header(self, parent: tk.Frame, title: str, description: str) -> None:
         c = self._col
-        sf = tk.Frame(parent, bg=c["window_bg"], padx=20, pady=4)
-        sf.pack(fill="x")
-        if label:
-            tk.Label(sf, text=label, font=("SF Pro Text", 11, "bold"),
-                     fg=c["label_secondary"], bg=c["window_bg"]).pack(anchor="w", pady=(12, 4))
-        return sf
+        header = tk.Frame(parent, bg=c["window_bg"])
+        header.pack(fill="x", pady=(0, 16))
+        tk.Label(header, text=title, font=("SF Pro Text", 15, "bold"),
+                fg=c["label_primary"], bg=c["window_bg"]).pack(anchor="w", pady=(0, 2))
+        tk.Label(header, text=description, font=("SF Pro Text", 11),
+                fg=c["label_secondary"], bg=c["window_bg"]).pack(anchor="w")
 
+    def _section(self, parent: tk.Frame, title: str = None) -> tk.Frame:
+        c = self._col
+        if title:
+            frame = tk.LabelFrame(parent, text=title, bg=c["window_bg"], fg=c["label_primary"],
+                               font=("SF Pro Text", 12, "bold"),
+                               padx=12, pady=8)
+        else:
+            frame = tk.Frame(parent, bg=c["window_bg"])
+        frame.pack(fill="x", pady=(0, 20))
+        return frame
+
+    def _labeled_option(self, parent: tk.Frame, label: str, value, options, callback) -> None:
+        c = self._col
+        frame = tk.Frame(parent, bg=c["window_bg"])
+        frame.pack(fill="x", pady=(0, 10))
+        tk.Label(frame, text=label, font=("SF Pro Text", 12),
+                fg=c["label_primary"], bg=c["window_bg"], width=20, anchor="w").pack(side="left")
+        var = tk.StringVar(value=str(value))
+        option_menu = tk.OptionMenu(frame, var, *options, 
+                                  lambda v: (var.set(v), callback(v)))
+        option_menu.configure(bg=self._col["entry_bg"], fg=self._col["label_primary"],
+                            activebackground=self._col["btn_hover"],
+                            activeforeground=self._col["label_primary"],
+                            relief="flat", bd=0, highlightthickness=0,
+                            width=18, font=("SF Pro Text", 12))
+        option_menu["menu"].configure(bg=self._col["entry_bg"], fg=self._col["label_primary"],
+                                     font=("SF Pro Text", 12))
+        option_menu.pack(side="right")
+        if not hasattr(self, '_option_menus'):
+            self._option_menus = []
+        self._option_menus.append(option_menu)
+
+    def _labeled_entry(self, parent: tk.Frame, label: str, placeholder: str, callback) -> None:
+        c = self._col
+        frame = tk.Frame(parent, bg=c["window_bg"])
+        frame.pack(fill="x", pady=(0, 10))
+        tk.Label(frame, text=label, font=("SF Pro Text", 12),
+                fg=c["label_primary"], bg=c["window_bg"], width=20, anchor="w").pack(side="left")
+        entry = tk.Entry(frame, width=30,
+                        bg=self._col["entry_bg"], fg=self._col["label_primary"],
+                        insertbackground=self._col["label_primary"],
+                        relief="flat", bd=0, highlightthickness=0,
+                        font=("SF Pro Text", 12))
+        entry.pack(side="left", fill="x", expand=True, ipady=4)
+        if placeholder:
+            entry.insert(0, placeholder)
+            entry.configure(fg=self._col["label_tertiary"])
+            def on_focus_in(event):
+                if entry.get() == placeholder:
+                    entry.delete(0, tk.END)
+                    entry.configure(fg=self._col["label_primary"])
+            def on_focus_out(event):
+                if not entry.get():
+                    entry.insert(0, placeholder)
+                    entry.configure(fg=self._col["label_tertiary"])
+            entry.bind("<FocusIn>", on_focus_in)
+            entry.bind("<FocusOut>", on_focus_out)
+        entry.bind("<FocusOut>", lambda e: callback(entry.get()))
+        entry.bind("<Return>", lambda e: callback(entry.get()))
+
+    def _labeled_time_entry(self, parent: tk.Frame, label: str, value: str, callback) -> None:
+        c = self._col
+        frame = tk.Frame(parent, bg=c["window_bg"])
+        frame.pack(fill="x", pady=(0, 10))
+        tk.Label(frame, text=label, font=("SF Pro Text", 12),
+                fg=c["label_primary"], bg=c["window_bg"], width=20, anchor="w").pack(side="left")
+        entry = tk.Entry(frame, width=10,
+                        bg=self._col["entry_bg"], fg=self._col["label_primary"],
+                        insertbackground=self._col["label_primary"],
+                        relief="flat", bd=0, highlightthickness=0,
+                        font=("SF Pro Text", 12))
+        entry.pack(side="left", ipady=4)
+        if value:
+            entry.insert(0, value)
+        entry.bind("<FocusOut>", lambda e: self._validate_and_callback(entry, callback))
+        entry.bind("<Return>", lambda e: self._validate_and_callback(entry, callback))
+
+    def _validate_and_callback(self, entry: tk.Entry, callback) -> None:
+        """Validate HH:MM time format and call callback."""
+        import re
+        value = entry.get().strip()
+        if re.match(r"^([01][0-9]|2[0-3]):[0-5][0-9]$", value):
+            entry.configure(fg=self._col["label_primary"])
+            callback(value)
+        else:
+            entry.configure(fg="#ff453a")  # Red for error
+            # Don't call callback for invalid input
+
+    def _mac_button(self, parent: tk.Frame, text: str, command, 
+                   style: str = "secondary", padx: int = 8, pady: int = 4, 
+                   font_size: int = 11) -> tk.Button:
+        """Create a macOS-style button."""
+        c = self._col
+        if style == "primary":
+            bg = self._col["btn_bg"]
+            fg = self._col["label_primary"]
+            activebg = self._col["btn_hover"]
+            activefg = self._col["label_primary"]
+        elif style == "destructive":
+            bg = self._col["window_bg"]
+            fg = self._col["destructive"]
+            activebg = self._col["label_secondary"]
+            activefg = self._col["window_bg"]
+        else:  # secondary
+            bg = self._col["window_bg"]
+            fg = self._col["label_primary"]
+            activebg = self._col["label_secondary"]
+            activefg = self._col["window_bg"]
+        
+        btn = tk.Button(
+            parent, text=text, command=command,
+            bg=bg, fg=fg,
+            activebackground=activebg, activeforeground=activefg,
+            font=("SF Pro Text", font_size),
+            relief="flat", bd=0, padx=padx, pady=pady,
+            cursor="hand2"
+        )
+        # Hover effects
+        btn.bind("<Enter>", lambda e, b=btn: b.configure(bg=activebg))
+        btn.bind("<Leave>", lambda e, b=btn: b.configure(bg=bg))
+        return btn
+
+    # ── mousewheel handling ────────────────────────────────────────────
+    def _on_mousewheel(self, event) -> None:
+        """Handle mousewheel events for cross-platform scrolling.
+
+        macOS trackpad: event.delta is ±1 to ±100+, sent as smooth scroll events.
+        Windows/mouse: event.delta is ±120 per notch.
+        Only scrolls if content actually overflows the viewport.
+        """
+        if not (hasattr(self, '_active_tab') and self._active_tab in self._pages):
+            return
+        _, canvas, _, _ = self._pages[self._active_tab]
+
+        # Don't scroll content that already fits
+        view = canvas.yview()
+        if view[0] == 0.0 and view[1] == 1.0:
+            return  # All content visible, nothing to scroll
+
+        delta = event.delta
+        if abs(delta) >= 60:
+            # Hiiri / Windows – 120-yksikköä pykälässä
+            steps = int(-1 * delta / 120)
+        else:
+            # macOS trackpad – yksi rivi per scroll-event (trackpad lähettää
+            # monta eventtiä per pykälä, joten 1 riittää hyvään tuntumaan)
+            steps = -1 if delta > 0 else 1
+        canvas.yview_scroll(steps, "units")
+
+    def _on_scroll_up(self, event) -> None:
+        """Handle scroll up for Linux/X11 (Button-4)."""
+        if hasattr(self, '_active_tab') and self._active_tab in self._pages:
+            _, canvas, _, _ = self._pages[self._active_tab]
+            canvas.yview_scroll(-1, "units")
+
+    def _on_scroll_down(self, event) -> None:
+        """Handle scroll down for Linux/X11 (Button-5)."""
+        if hasattr(self, '_active_tab') and self._active_tab in self._pages:
+            _, canvas, _, _ = self._pages[self._active_tab]
+            canvas.yview_scroll(1, "units")
+
+
+# ── helpers ─────────────────────────────────────────────────────────────
     def _mac_toggle(self, parent: tk.Frame, title: str, subtitle: str, key: str) -> None:
+        """macOS-tyylinen toggle-kytkin käyttäen Canvas-piirtoa."""
         c = self._col
         row = tk.Frame(parent, bg=c["window_bg"])
-        row.pack(fill="x", pady=(10, 0))
+        row.pack(fill="x", pady=(0, 8))
+        
+        # Vasen puoli: tekstit
         left = tk.Frame(row, bg=c["window_bg"])
         left.pack(side="left", fill="x", expand=True)
         tk.Label(left, text=title, font=("SF Pro Text", 13),
                  fg=c["label_primary"], bg=c["window_bg"]).pack(anchor="w")
         tk.Label(left, text=subtitle, font=("SF Pro Text", 11),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(anchor="w", pady=(1, 0))
+                 fg=c["label_secondary"], bg=c["window_bg"]).pack(anchor="w", pady=(2, 0))
+        
+        # Oikea puoli: piirretty toggle (Canvas)
+        toggle_w = 44
+        toggle_h = 24
+        toggle_canvas = tk.Canvas(row, width=toggle_w, height=toggle_h,
+                                  bg=c["window_bg"], highlightthickness=0,
+                                  bd=0)
+        toggle_canvas.pack(side="right", padx=(8, 0))
+        
         var = tk.BooleanVar(value=bool(self._cfg.get(key)))
-        cb = tk.Checkbutton(
-            row, variable=var,
-            command=lambda k=key, v=var: self._set(k, v.get()),
-            bg=c["window_bg"], fg=c["label_primary"],
-            selectcolor=c["window_bg"],
-            activebackground=c["window_bg"],
-            activeforeground=c["label_primary"],
-            font=("SF Pro Text", 13), bd=0, highlightthickness=0,
-        )
-        cb.pack(side="right", padx=(16, 0))
-
-    def _labeled_slider(self, parent: tk.Frame, label: str, value: float,
-                        min_val: float, max_val: float, step: float, callback) -> None:
-        """Slider with label and value display."""
-        c = self._col
-        row = tk.Frame(parent, bg=c["window_bg"])
-        row.pack(fill="x", pady=(8, 0))
         
-        # Label on left
-        tk.Label(row, text=label, font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
+        def _draw_toggle(state: bool):
+            toggle_canvas.delete("all")
+            track_color = c["toggle_track_on"] if state else c["toggle_track_off"]
+            knob_x = 23 if state else 5
+            
+            # Track — pyöristetty suorakulmio (ellipsi toimii paremmin tkinterissä)
+            r = toggle_h // 2
+            toggle_canvas.create_oval(0, 0, toggle_h, toggle_h,
+                                      fill=track_color, outline="", tags="track")
+            toggle_canvas.create_oval(toggle_w - toggle_h, 0, toggle_w, toggle_h,
+                                      fill=track_color, outline="", tags="track")
+            toggle_canvas.create_rectangle(r, 0, toggle_w - r, toggle_h,
+                                          fill=track_color, outline="", tags="track")
+            
+            # Knob (nuppi)
+            knob_r = toggle_h - 4
+            toggle_canvas.create_oval(knob_x, 2, knob_x + knob_r, toggle_h - 2,
+                                     fill=c["toggle_knob"], outline="",
+                                     tags="knob")
         
-        # Value display and slider container on right
-        right_frame = tk.Frame(row, bg=c["window_bg"])
-        right_frame.pack(side="right")
+        def _toggle_click(event):
+            var.set(not var.get())
+            self._set(key, var.get())
+            _draw_toggle(var.get())
         
-        # Value display
-        value_var = tk.StringVar(value=f"{value:.2f}")
-        value_label = tk.Label(right_frame, textvariable=value_var, font=("SF Mono", 11),
-                               fg=c["label_primary"], bg=c["window_bg"])
-        value_label.pack()
+        _draw_toggle(var.get())
+        toggle_canvas.bind("<Button-1>", _toggle_click)
         
-        # Slider
-        slider_var = tk.DoubleVar(value=value)
-        slider = tk.Scale(right_frame, from_=min_val, to=max_val, resolution=step,
-                         variable=slider_var, orient="horizontal", length=200,
-                         bg=c["window_bg"], fg=c["label_primary"],
-                         activebackground=c["control_active"],
-                         highlightthickness=0, bd=0,
-                         font=("SF Pro Text", 10),
-                         command=lambda v: [
-                             value_var.set(f"{float(v):.2f}"),
-                             callback(float(v))
-                         ])
-        slider.pack()
+        # Tallenna viittaukset
+        if not hasattr(self, '_toggle_canvases'):
+            self._toggle_canvases = []
+        self._toggle_canvases.append((toggle_canvas, var, _draw_toggle))
 
-    def _labeled_entry(self, parent: tk.Frame, label: str, value: str, callback) -> None:
-        """Text entry with label and auto-save."""
-        c = self._col
-        row = tk.Frame(parent, bg=c["window_bg"])
-        row.pack(fill="x", pady=(8, 0))
-        tk.Label(row, text=label, font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        var = tk.StringVar(value=value)
-        ent = tk.Entry(row, textvariable=var,
-                       bg=c["entry_bg"], fg=c["label_primary"],
-                       insertbackground=c["label_primary"],
-                       font=("SF Mono", 12),
-                       relief="flat", bd=0,
-                       highlightbackground=c["entry_border"],
-                       highlightcolor=c["control_active"],
-                       highlightthickness=1)
-        ent.pack(side="right", ipadx=6, ipady=4)
-        
-        def _do_save(val: str) -> None:
-            callback(val)
-        
-        ent.bind("<FocusOut>", lambda e: _do_save(var.get()))
-        ent.bind("<Return>", lambda e: _do_save(var.get()))
-
-    def _labeled_option(self, parent: tk.Frame, label: str,
-                        value: str, choices: list[str], callback) -> None:
-        c = self._col
-        row = tk.Frame(parent, bg=c["window_bg"])
-        row.pack(fill="x", pady=(8, 0))
-        tk.Label(row, text=label, font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        var = tk.StringVar(value=value)
-        menu = tk.OptionMenu(row, var, *choices, command=lambda v, cb=callback: cb(v))
-        menu.configure(bg=c["entry_bg"], fg=c["label_primary"],
-                       activebackground=c["toolbar_selected"],
-                       activeforeground=c["label_primary"],
-                       font=("SF Pro Text", 12),
-                       relief="flat", bd=0, highlightthickness=0)
-        menu["menu"].configure(bg=c["entry_bg"], fg=c["label_primary"],
-                               font=("SF Pro Text", 12))
-        menu.pack(side="right")
-
-    def _labeled_time_entry(self, parent: tk.Frame, label: str, value: str, key: str) -> None:
-        """Time entry (HH:MM) with auto-save + format validation + flash on error."""
-        import re
-        c = self._col
-        row = tk.Frame(parent, bg=c["window_bg"])
-        row.pack(fill="x", pady=(8, 0))
-        tk.Label(row, text=label, font=("SF Pro Text", 12),
-                 fg=c["label_secondary"], bg=c["window_bg"]).pack(side="left")
-        var = tk.StringVar(value=value)
-        ent = tk.Entry(row, textvariable=var,
-                       bg=c["entry_bg"], fg=c["label_primary"],
-                       insertbackground=c["label_primary"],
-                       font=("SF Mono", 12),
-                       relief="flat", bd=0,
-                       highlightbackground=c["entry_border"],
-                       highlightcolor=c["control_active"],
-                       highlightthickness=1)
-        ent.pack(side="right", ipadx=6, ipady=4)
-
-        def _do_save(raw: str) -> None:
-            raw = raw.strip()
-            if raw and not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", raw):
-                # Flash red border briefly
-                ent.config(highlightbackground="#ff4444")
-                self._root.after(2000, lambda: ent.config(highlightbackground=c["entry_border"]))
-                return
-            self._set(key, raw)
-        ent.bind("<FocusOut>", lambda e, cb=_do_save, v=var: cb(v.get()))
-        ent.bind("<Return>", lambda e, cb=_do_save, v=var: cb(v.get()))
-
-    # ── config mutation ─────────────────────────────────────────────────
-
-    def _set(self, key: str, value) -> None:
-        self._cfg[key] = value
-        save_key(key, value)
-        if key == "launch_at_login":
-            self._manage_launch_agent(bool(value))
-        self._notify_app_if_needed(key)
-
-    def _manage_launch_agent(self, enable: bool) -> None:
-        """Create or remove LaunchAgent plist for login auto-start.
-
-        Uses python + daemon.py directly (NOT Clairvoyant-Optics --daemon),
-        to avoid spawning a duplicate menu bar process.
-        """
-        import plistlib
-        import subprocess
-
-        launch_agents_dir = Path.home() / "Library" / "LaunchAgents"
-        plist_path = launch_agents_dir / "fi.kaikkonen.clairvoyantd.plist"
-
-        if enable:
-            launch_agents_dir.mkdir(parents=True, exist_ok=True)
-            if IS_BUNDLED:
-                python_bin = str(BUNDLE_DIR.parent / "MacOS" / "python")  # type: ignore[union-attr]
-                daemon_script = str(BUNDLE_DIR / "lib" / "python3.11" / "src" / "service" / "daemon.py")  # type: ignore[union-attr]
-            else:
-                python_bin = sys.executable
-                daemon_script = str(Path(__file__).resolve().parent.parent.parent / "src" / "service" / "daemon.py")
-            plist_data = {
-                "Label": "fi.kaikkonen.clairvoyantd",
-                "ProgramArguments": [python_bin, daemon_script],
-                "RunAtLoad": True,
-                "KeepAlive": False,
-            }
-            with open(plist_path, "wb") as f:
-                plistlib.dump(plist_data, f)
-            # Load it
-            subprocess.run(
-                ["launchctl", "load", str(plist_path)],
-                capture_output=True, timeout=3, check=False,
-            )
-        else:
-            # Unload and remove
-            if plist_path.exists():
-                subprocess.run(
-                    ["launchctl", "unload", str(plist_path)],
-                    capture_output=True, timeout=3, check=False,
-                )
-                plist_path.unlink(missing_ok=True)
-
-    def _notify_app_if_needed(self, key: str) -> None:
-        if key != "launch_at_login":
-            return
-        try:
-            app_pid_file = CONFIG_DIR / "app.pid"
-            if app_pid_file.exists():
-                pid = int(app_pid_file.read_text().strip())
-                os.kill(pid, signal.SIGUSR2)
-        except Exception:
-            pass
-
-
-# ── helpers ─────────────────────────────────────────────────────────────
 
 def _clear_frame(frame: tk.Frame) -> None:
     for w in frame.winfo_children():
@@ -1808,7 +1527,6 @@ def _clear_frame(frame: tk.Frame) -> None:
 
 
 # ── main ────────────────────────────────────────────────────────────────
-
 if __name__ == "__main__":
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     window = SettingsWindow()

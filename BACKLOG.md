@@ -1,9 +1,48 @@
 # BACKLOG
 
-## v5.7.0 — Current (2026-05-19)
+## v5.6.3 — In Progress (2026-07-01) — SDLC Bug-Leak Fix
+
+> **WSJF-priorisointi** (kriittisyys / työmäärä / riski-vs-hyöty):
+> FP-1 (6.2) → FP-4 (3.0) → FP-2 (4.4) → FP-3 (2.4) → FP-5 (0.75)
+
+### FP-1 — Web dashboard UI -testaus oikealla UI:lla (WSJF 6.2) ← NYKYINEN
+- [ ] Toteuta Jinja2-templaatit (base.html, index.html)
+- [ ] Toteuta static CSS/JS (dashboard.css, dashboard.js)
+- [ ] Toteuta template-render FastAPI:hin
+- [ ] Kirjoita UI-testit (renderöinti, näkyvyys, klikkaus)
+- [ ] Kirjoita Playwright-testit (kontrasti, dark mode, responsiivisuus)
+- [ ] Päivitä CI-workflow ajamaan UI-testit
+- [ ] **HYVÄKSYMISKRITEERI:** Kaikki UI-testit PASS, 3 source-of-truth -tarkistusta
+
+### FP-4 — State machine + IPC + config mapping -regressiosuojaus (WSJF 3.0)
+- [ ] Property-based testit config mappingille (24+ testiä, hypothesis-kirjasto)
+- [ ] State machine -transitiotestit (idle ↔ starting ↔ running ↔ stopping ↔ error)
+- [ ] IPC round-trip -testit (Unix socket, timeout, reconnect)
+- [ ] MQTT + Battery -kenttien mapping-testit (5.3.1-bugiluokan ehkäisy)
+
+### FP-2 — HIG / accessibility -testit (WSJF 4.4)
+- [ ] Dark mode live-swap -testi (atomacos AXAppearance -observer)
+- [ ] Kontrastisuhde ≥4.5:1 kaikille tekstielementeille (axe-core)
+- [ ] Dynamic Type -skaalaus testi (font-size 100% → 200%)
+- [ ] VoiceOver-labelit kaikille interaktiivisille widgeteille
+- [ ] SF Symbols -käytön tarkistus (ei geneerisiä emojeja)
+
+### FP-3 — macOS GUI -testit CI:hin (WSJF 2.4)
+- [ ] macos-latest runner, atomacos+pyautogui smoke
+- [ ] Settings-ikkunan avaus < 2s (regressio 5.6.1:sta)
+- [ ] Kaikkien 4 tabin renderöinti (regressio: "kaikki tabit tyhjinä")
+- [ ] Dark mode → Light mode -vaihto ilman widget-tilan menetystä
+
+### FP-5 — Web dashboard real-time stream + per-kamera testinapit (WSJF 0.75)
+- [ ] Live MJPEG/HLS-stream overlay kameralistaukseen
+- [ ] Per-kamera "Test Detection" -nappi (kutsuu IPC `ml.test` -metodia)
+- [ ] Detection overlay (bbox piirto)
+- [ ] Auto-reconnect WebSocket
+
+## v5.7.0 — Next (2026-05-19)
 
 - **Data-säiliöt** — Tietokantapohjainen eventtihistoria (SQLite), detektioiden ja tunnistusten tallennus historian katseluun
-- **Web dashboard UI-päivitys** — Real-time stream + detektio overlay, per-kamera testipainikkeet
+- **Web dashboard UI-päivitys** — Real-time stream + detektio overlay, per-kamera testipainikkeet (FP-5 kattaa testiautomaation, tämä kattaa itse toteutuksen)
 - **MQTT-integraatio** — Home Assistant -yhteensopivuus, `src/integration/` käyttöönotto (UI-valmis)
 - **Telemetry** — Käyttöstatistiikka ja virheenseuranta (opt-in)
 - **macOS 15 (Sequoia) optimoinnit** — `WindowServer`-viiveet, `LSUIElement`-käyttäytyminen

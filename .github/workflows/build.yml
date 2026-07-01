@@ -41,6 +41,18 @@ jobs:
           VERSION=$(python3 -c 'from src.version import VERSION; print(VERSION)')
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
+      - name: Install test dependencies (FP-1)
+        run: |
+          pip install jinja2 pytest pytest-playwright
+          python3 -m playwright install chromium --with-deps
+
+      - name: 🧪 FP-1 Web Dashboard UI tests (no daemon required)
+        run: |
+          echo "=== UI render tests ==="
+          PYTHONPATH=src:tests python -m pytest tests/test_web_dashboard_ui.py -v
+          echo "=== Playwright browser tests ==="
+          PYTHONPATH=src:tests python -m pytest tests/test_web_dashboard_playwright.py -v
+
       - name: Cache PyInstaller work dir
         uses: actions/cache@v4
         with:

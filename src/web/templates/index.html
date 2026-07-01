@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}Clairvoyant-Optics — Dashboard{% endblock %}
+
+{% block content %}
+<section class="card" data-testid="system-status-card" aria-labelledby="system-status-heading">
+    <h2 id="system-status-heading" class="card__heading">System Status</h2>
+    <div id="system-stats" data-testid="system-stats" class="stats" aria-live="polite"></div>
+</section>
+
+<section class="card" data-testid="cameras-card" aria-labelledby="cameras-heading">
+    <h2 id="cameras-heading" class="card__heading">Cameras</h2>
+    <div id="cameras-list" data-testid="cameras-list"></div>
+</section>
+
+<section class="card" data-testid="actions-card" aria-labelledby="actions-heading">
+    <h2 id="actions-heading" class="card__heading">Actions</h2>
+    <div class="actions">
+        <button type="button"
+                class="btn btn--secondary"
+                data-testid="theme-toggle"
+                aria-label="Toggle dark mode"
+                aria-pressed="false">
+            <span class="btn__icon" aria-hidden="true">◐</span>
+            <span class="btn__label">Toggle Theme</span>
+        </button>
+        <button type="button"
+                class="btn btn--secondary"
+                data-testid="refresh-btn"
+                aria-label="Refresh dashboard">
+            <span class="btn__icon" aria-hidden="true">↻</span>
+            <span class="btn__label">Refresh</span>
+        </button>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/dashboard.js" defer></script>
+{% endblock %}
