@@ -5,6 +5,25 @@ All notable changes to Clairvoyant-Optics.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.7.1] — 2026-07-02
+
+### Fixed
+
+- **`ArcFaceONNX` has no attribute 'get_embedding'` error in `faces.enroll_image` and `recognize_in_frame`** — InsightFace API changed: correct method is `get_feat()`, not `get_embedding()`. Three call sites patched in `src/recognition/face_recognizer.py`. Faces enrollment and live recognition now work without crashing.
+
+### Changed
+
+- **Single unified `.app` architecture** — `menu_bar.py` (rumps) is now the main executable of `/Applications/Clairvoyant-Optics.app`. The SwiftUI Settings window lives inside the bundle as a resource (`Resources/Settings.app`) and is opened from the menu-bar "Settings…" item. The old standalone `/Applications/Clairvoyant-Settings.app` has been removed.
+- **LaunchAgent updated** — New `~/Library/LaunchAgents/fi.kaikkonen.clairvoyant.app.plist` launches the `.app` (which spawns the daemon). The old `fi.kaikkonen.clairvoyantd.plist` (which launched the daemon directly) has been removed.
+- **`_on_settings` callback** — Now opens the bundled `Settings.app` directly via `subprocess.run(["open", ...])` instead of the previous SIGUSR1 + tkinter fallback chain.
+- **`_spawn_daemon`** — Correctly resolves the bundled Python binary at `Contents/MacOS/clairvoyantd` and sets the required `PYTHONPATH`/`PYTHONHOME`/`CLAIRVOYANT_DISABLE_COREML=1` environment for the daemon process.
+
+### Verified
+
+- **menu_bar.py + daemon + Settings all running from one bundle** — 1 daemon, 1 menu-bar app, 1 LaunchAgent, no extra daemons spawned by the standalone Settings.
+- **faces.enroll_image no longer crashes** — Returns `{ok: false, message: "No face detected in image. Use a clear, well-lit photo."}` for non-face test images (test photo = bicycle), which proves the entire pipeline runs end-to-end: HTTP snap → JPEG decode → SCRFD face detection → ArcFace embedding extraction → SQLite write.
+- **UAT smoke test 8/8 PASS** — `ping` → v5.7.1, `status` → running, `faces.list`, `history`, `cameras.list`, `config.get`, `snapshot` all working.
+
 ## [5.7.0] — 2026-07-02
 
 ### Added

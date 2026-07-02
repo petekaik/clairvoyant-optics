@@ -141,10 +141,12 @@ class ClairvoyantApp(rumps.App):
         import subprocess
 
         if IS_BUNDLED:
-            # Bundle mode: daemon.py is at Resources/lib/python3.11/src/service/daemon.py
+            # Bundle mode: daemon.py is at Resources/lib/python3.12/src/service/daemon.py
             bundle_resources = Path(__file__).resolve().parent
-            daemon_script = bundle_resources / "lib" / "python3.11" / "src" / "service" / "daemon.py"
-            python_bin = bundle_resources.parent / "MacOS" / "python"
+            daemon_script = bundle_resources / "lib" / "python3.12" / "src" / "service" / "daemon.py"
+            python_bin = bundle_resources / "lib" / "python3.12" / ".Python"  # not directly executable
+            # Use the bundled Python framework binary (matches the .app's MacOS/clairvoyantd)
+            python_bin = bundle_resources.parent / "MacOS" / "clairvoyantd"
         else:
             daemon_script = PROJECT_ROOT / "src" / "service" / "daemon.py"
             python_bin = sys.executable
@@ -152,12 +154,21 @@ class ClairvoyantApp(rumps.App):
         if not daemon_script.exists():
             return False
 
+        # Build environment: PYTHONPATH, PYTHONHOME, disable CoreML on macOS 26
+        env = os.environ.copy()
+        if IS_BUNDLED:
+            bundle_resources = Path(__file__).resolve().parent
+            env["PYTHONPATH"] = f"{bundle_resources}/lib/python3.12:{bundle_resources}/lib/python3.12/site-packages"
+            env["PYTHONHOME"] = str(bundle_resources)
+            env["CLAIRVOYANT_DISABLE_COREML"] = "1"
+
         try:
             subprocess.Popen(
                 [str(python_bin), str(daemon_script)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
+                env=env,
             )
             return True
         except Exception:
@@ -276,20 +287,10 @@ class ClairvoyantApp(rumps.App):
 
     def _on_settings(self, sender):
         """Open Settings.app (GUI for config)."""
-        # Try SIGUSR1 first if settings.py is already running (withdrawn)
-        settings_pid_file = CONFIG_DIR / "settings.pid"
-        if settings_pid_file.exists():
-            try:
-                pid = int(settings_pid_file.read_text().strip())
-                os.kill(pid, 0)  # check if alive
-                os.kill(pid, signal.SIGUSR1)
-                return
-            except Exception:
-                pass
-
         if IS_BUNDLED and SETTINGS_APP and SETTINGS_APP.exists():
             import subprocess
-            subprocess.run(["open", "-a", str(SETTINGS_APP)], check=False)
+            # Open the bundled SwiftUI Settings.app
+            subprocess.run(["open", str(SETTINGS_APP)], check=False)
         else:
             # Dev mode: run settings.py directly
             import subprocess

@@ -284,7 +284,7 @@ class FaceRecognizer:
             if face_crop.size == 0:
                 continue
 
-            embedding = self._face_recognizer.get_embedding(face_crop)
+            embedding = self._face_recognizer.get_feat(face_crop)
 
             if embedding is None:
                 continue
@@ -412,7 +412,7 @@ class FaceRecognizer:
         # Get the detection confidence from the bbox score
         detection_score = float(best_bbox[4]) if len(best_bbox) > 4 else 1.0
 
-        embedding = self._face_recognizer.get_embedding(face_crop)
+        embedding = self._face_recognizer.get_feat(face_crop)
         if embedding is None:
             return {"ok": False, "message": "Could not extract face embedding"}
 
@@ -452,4 +452,4 @@ class FaceRecognizer:
         face_crop = frame[y1:y2, x1:x2]
         if face_crop.size == 0:
             return None
-        return self._face_recognizer.get_embedding(face_crop)
+        return self._face_recognizer.get_feat(face_crop)
