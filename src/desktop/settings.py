@@ -22,7 +22,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
-VERSION = "5.6.2"
+VERSION = "5.6.3"
 
 # ── paths ────────────────────────────────────────────────────────────────
 IS_BUNDLED = getattr(sys, "frozen", False) or (
@@ -343,6 +343,7 @@ def _mac_colors(dark: bool) -> dict:
             "success": "#30d158",
             "warning": "#ffd60a",
             "btn_bg": "#3a3a3c",
+            "btn_fg": "#ffffff",
             "btn_hover": "#48484a",
             "btn_active": "#0a84ff",
         }
@@ -366,6 +367,7 @@ def _mac_colors(dark: bool) -> dict:
         "success": "#34c759",
         "warning": "#ff9500",
         "btn_bg": "#e5e5ea",
+        "btn_fg": "#1c1c1e",
         "btn_hover": "#d1d1d6",
         "btn_active": "#007aff",
     }
@@ -574,28 +576,25 @@ class SettingsWindow:
         sep = tk.Frame(self._toolbar, bg=self._col["separator"], height=1)
         sep.pack(fill="x", padx=12, pady=(0, 12))
 
-        # Toolbar buttons
-        button_config = {
-            "bg": self._col["toolbar_bg"],
-            "fg": self._col["label_primary"],
-            "font": ("SF Pro Text", 13),
-            "anchor": "w",
-            "width": 22,
-            "height": 1,
-            "relief": "flat",
-            "bd": 0,
-            "highlightthickness": 0,
-            "padx": 12,
-        }
+        # Toolbar buttons — tk.Label-pohjainen (tk.Button ei kunnioita bg:tä macOS:llä)
+        self._tab_buttons: dict[str, tk.Label] = {}
         for tab_id, tab_name, _ in TABS:
-            btn = tk.Button(self._toolbar, text=tab_name, **button_config,
-                          command=lambda t=tab_id: self._select_tab(t))
+            btn = tk.Label(
+                self._toolbar, text=tab_name,
+                bg=self._col["toolbar_bg"],
+                fg=self._col["label_primary"],
+                font=("SF Pro Text", 13),
+                anchor="w",
+                padx=12, pady=8,
+                cursor="hand2",
+            )
             btn.pack(fill="x", padx=6, pady=(0, 2))
-            # Hover effects
+            # Klikkaus + hover
+            btn.bind("<Button-1>", lambda e, t=tab_id: self._select_tab(t))
             btn.bind("<Enter>", lambda e, b=btn: b.configure(
                 bg=self._col["toolbar_hover"]))
-            btn.bind("<Leave>", lambda e, b=btn: b.configure(
-                bg=self._col["toolbar_bg"] if b != self._active_btn else self._col["toolbar_selected"]))
+            btn.bind("<Leave>", lambda e, b=btn: self._on_tab_leave(b))
+            self._tab_buttons[tab_id] = btn
 
         # Spacer
         tk.Frame(self._toolbar, bg=self._col["toolbar_bg"], height=1).pack(fill="x", expand=True)
@@ -640,13 +639,21 @@ class SettingsWindow:
     def _select_tab(self, tab_id: str) -> None:
         """Show the selected tab and hide others."""
         # Update toolbar button states
-        if hasattr(self, '_active_btn'):
-            self._active_btn.configure(bg=self._col["toolbar_bg"])
-        for tab, btn in zip([t[0] for t in TABS], self._toolbar.winfo_children()):
-            if isinstance(btn, tk.Button) and tab == tab_id:
-                btn.configure(bg=self._col["toolbar_selected"])
+        # Päivitä aktiivinen tabi — käytä _tab_buttons-sanakirjaa
+        for tab, btn in self._tab_buttons.items():
+            if tab == tab_id:
+                # Aktiivinen: selected-tausta + tumma teksti (varmistaa kontrastin)
+                btn.configure(
+                    bg=self._col["toolbar_selected"],
+                    fg=self._col["label_primary"],
+                )
                 self._active_btn = btn
-                break
+            else:
+                # Inaktiivinen: toolbar-tausta + label-väri
+                btn.configure(
+                    bg=self._col["toolbar_bg"],
+                    fg=self._col["label_primary"],
+                )
 
         # Hide all canvases — scrollable frames are inside canvas windows
         for _, tab_data in self._pages.items():
@@ -1388,16 +1395,23 @@ class SettingsWindow:
             entry.configure(fg="#ff453a")  # Red for error
             # Don't call callback for invalid input
 
-    def _mac_button(self, parent: tk.Frame, text: str, command, 
-                   style: str = "secondary", padx: int = 8, pady: int = 4, 
-                   font_size: int = 11) -> tk.Button:
-        """Create a macOS-style button."""
+    def _on_tab_leave(self, btn: tk.Label) -> None:
+        """Hover-leave: palauta tausta, paitsi aktiivisella tabilla."""
+        if btn == getattr(self, '_active_btn', None):
+            btn.configure(bg=self._col["toolbar_selected"])
+        else:
+            btn.configure(bg=self._col["toolbar_bg"])
+
+    def _mac_button(self, parent: tk.Frame, text: str, command,
+                   style: str = "secondary", padx: int = 8, pady: int = 4,
+                   font_size: int = 11) -> tk.Label:
+        """Create a macOS-style button using tk.Label (tk.Button doesn't respect bg on macOS)."""
         c = self._col
         if style == "primary":
             bg = self._col["btn_bg"]
-            fg = self._col["label_primary"]
+            fg = self._col["btn_fg"]
             activebg = self._col["btn_hover"]
-            activefg = self._col["label_primary"]
+            activefg = self._col["btn_fg"]
         elif style == "destructive":
             bg = self._col["window_bg"]
             fg = self._col["destructive"]
@@ -1408,18 +1422,20 @@ class SettingsWindow:
             fg = self._col["label_primary"]
             activebg = self._col["label_secondary"]
             activefg = self._col["window_bg"]
-        
-        btn = tk.Button(
-            parent, text=text, command=command,
+
+        btn = tk.Label(
+            parent, text=text,
             bg=bg, fg=fg,
-            activebackground=activebg, activeforeground=activefg,
             font=("SF Pro Text", font_size),
-            relief="flat", bd=0, padx=padx, pady=pady,
-            cursor="hand2"
+            padx=padx, pady=pady,
+            cursor="hand2",
         )
-        # Hover effects
-        btn.bind("<Enter>", lambda e, b=btn: b.configure(bg=activebg))
-        btn.bind("<Leave>", lambda e, b=btn: b.configure(bg=bg))
+        # Klikkaus
+        btn.bind("<Button-1>", lambda e: command() if command else None)
+        # Hover effects — käytä dictionary statea (Label ei salli custom attribuutteja)
+        state = {"bg": bg, "fg": fg}
+        btn.bind("<Enter>", lambda e, b=btn, s=state: b.configure(bg=activebg, fg=activefg))
+        btn.bind("<Leave>", lambda e, b=btn, s=state: b.configure(bg=s["bg"], fg=s["fg"]))
         return btn
 
     # ── mousewheel handling ────────────────────────────────────────────

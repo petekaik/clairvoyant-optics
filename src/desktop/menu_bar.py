@@ -25,7 +25,7 @@ except ImportError:
 try:
     from src.version import VERSION
 except ImportError:
-    VERSION = "5.6.2"
+    VERSION = "5.6.3"
 
 # ── Paths ──────────────────────────────────────────────────────────────
 
