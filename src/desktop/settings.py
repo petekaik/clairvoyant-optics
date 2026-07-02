@@ -1396,7 +1396,7 @@ class SettingsWindow:
             # Don't call callback for invalid input
 
     def _on_tab_leave(self, btn: tk.Label) -> None:
-        """Hover-leave: palauta tausta, paitsi aktiivisella tabilla."""
+        """Hover-leave: restore background, except on the active tab."""
         if btn == getattr(self, '_active_btn', None):
             btn.configure(bg=self._col["toolbar_selected"])
         else:
@@ -1460,7 +1460,7 @@ class SettingsWindow:
             # Hiiri / Windows – 120-yksikköä pykälässä
             steps = int(-1 * delta / 120)
         else:
-            # macOS trackpad – yksi rivi per scroll-event (trackpad lähettää
+            # macOS trackpad — one row per scroll event (trackpad sends
             # monta eventtiä per pykälä, joten 1 riittää hyvään tuntumaan)
             steps = -1 if delta > 0 else 1
         canvas.yview_scroll(steps, "units")

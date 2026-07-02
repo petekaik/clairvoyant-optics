@@ -1,141 +1,151 @@
 # Known Issues
 
-This document tracks current known issues in Clairvoyant-Optics that need to be addressed.
+Current known issues in Clairvoyant-Optics that need to be addressed. Some are blockers, some are quality-of-life improvements.
 
-## Test Coverage Gaps (FP-2..5 backlog)
+---
 
-These were the structural testing gaps identified in the 2026-07-01 audit.
-**ALL RESOLVED 2026-07-01** (commits ef76c63 and follow-up):
+## Active Blockers
 
-- **FP-1 — Web Dashboard UI tests** ✅ DONE — 44 tests, Jinja2 templates,
-  WCAG AA, dark mode, real browser rendering
-- **FP-2 — HIG / accessibility tests** ✅ DONE — 20 tests, Dynamic Type
-  100%→300%, WCAG AA contrast dark/light, ARIA, focus, reduced motion
-- **FP-3 — macOS GUI tests in CI** ✅ DONE — 5 tests, atomacos+pyautogui,
-  CI workflow runs on macos-latest
-- **FP-4 — State machine + IPC + config mapping regression guards** ✅ DONE
-  — 38 tests, prevents 5.3.1-style "11 EXTRA bugs" recurrence
-- **FP-5 — Web dashboard IPC + per-camera test buttons** ✅ DONE — 6 tests,
-  POST /api/cameras/<name>/test endpoint with IPC passthrough
+### ANE-1: CoreML provider hangs on macOS 26.5.1
 
-**Total: 113 new tests, all passing.**
+**Status:** ⚠️ Workaround in place; permanent fix pending Apple E5 stability
 
-## Performance Issues
+**Symptom:** When the daemon initializes the `CoreMLExecutionProvider` on macOS 26.5.1 with Apple Silicon, the GIL is held indefinitely during ANE subgraph compilation. The IPC server accepts connections but never replies. Daemon appears hung.
 
-### Slow Startup
-- **Problem**: App takes 5-10 seconds to start
-- **Impact**: User experience, especially on M1 Macs
-- **Possible causes**: 
-  - Initial model loading
-  - Photos.app permission checks
-  - Camera initialization
+**Reproduction:**
+```bash
+unset CLAIRVOYANT_DISABLE_COREML
+venv/bin/python src/service/daemon.py
+# Daemon logs "Using CoreMLExecutionProvider for ONNX"
+# Then hangs after "number of nodes supported by CoreML: 229"
+```
 
-### High Memory Usage
-- **Problem**: Uses 500-800 MB RAM during operation
-- **Impact**: Battery drain on laptops
-- **Possible causes**:
-  - ONNX model loading
-  - Multiple camera streams
-  - Face database caching
+**Workaround (current):** Set the environment variable to force CPU execution.
+```bash
+CLAIRVOYANT_DISABLE_COREML=1 venv/bin/python src/service/daemon.py
+```
+Performance impact: ~16 FPS inference (vs ~30+ FPS expected on M1 ANE). Acceptable for surveillance use cases.
 
-## Face Recognition Issues
+**Permanent fix (planned):**
+1. Downgrade stack to known-stable versions: `onnxruntime<1.25`, `torch==2.5.1`, `ultralytics>=8.4.75`
+2. `ultralytics>=8.4.75` defaults CoreML to `CPU_AND_NE` (Neural Engine + CPU fallback) which avoids the crash-prone GPU path.
+3. Await Apple E5 runtime stabilization in macOS 26.1+ point releases.
 
-### Photos.app Import Failures
-- **Problem**: Sometimes fails to import faces from Photos.app
-- **Impact**: Users can't automatically sync known faces
-- **Possible causes**:
-  - iCloud "Optimize Mac Storage" enabled
-  - Missing photo permissions
-  - osxphotos library compatibility issues
+**Tracked upstream issues:**
+- [microsoft/onnxruntime#22275](https://github.com/microsoft/onnxruntime/issues/22275) — "ONNXRuntime crashes on macOS 15 when using CoreML"
+- [pytorch/pytorch#167679](https://github.com/pytorch/pytorch/issues/167679) — "MPS built but not available on macOS 26 (Tahoe)"
 
-### Face Enrollment Failures
-- **Problem**: Camera-based face enrollment sometimes fails
-- **Impact**: Users can't add new faces
-- **Possible causes**:
-  - Camera resolution issues
-  - Lighting conditions
-  - Face detection model sensitivity
+---
 
-## UI Issues
+### SQL-1: SQLite thread-safety in faces.list and history IPC methods
 
-### Touchpad Scroll Inconsistency
-- **Problem**: Scroll behavior varies between devices
-- **Impact**: Inconsistent user experience
-- **Possible causes**:
-  - Different macOS versions
-  - Trackpad vs. mouse wheel handling
-  - Tkinter version differences
+**Status:** ⚠️ Acknowledged, fix pending
 
-### Settings Window Lag
-- **Problem**: UI becomes unresponsive during model downloads
-- **Impact**: Poor user experience
-- **Possible causes**:
-  - Blocking UI thread during downloads
-  - Frequent status polling
+**Symptom:** `faces.list` and `history` IPC methods fail with:
+```
+SQLite objects created in a thread can only be used in that same thread. The object was
+created in thread id X and this is thread id Y.
+```
 
-## Network Issues
+**Root cause:** The `FaceDatabase` SQLite connection is created on the orchestrator's main thread, but the IPC handler thread attempts to use the same connection object.
 
-### Camera Stream Connection Drops
-- **Problem**: Intermittent camera stream disconnections
-- **Impact**: Missed detections
-- **Possible causes**:
-  - Network instability
-  - Camera firmware issues
-  - WiFi power management
+**Workaround:** None. Methods return -32603 error.
 
-### Self-Signed Certificate Errors
-- **Problem**: Camera endpoints with self-signed certs fail
-- **Impact**: Can't connect to some cameras
-- **Possible causes**:
-  - SSL verification too strict
-  - Missing certificate handling
+**Fix:**
+- Set `check_same_thread=False` on the SQLite connection
+- Or: Use a per-thread connection pool
+- Or: Use `sqlite3.connect(..., uri=True)` with proper locking primitives
 
-## Build/Deployment Issues
+**Affects:** `faces.list`, `history`, possibly `faces.enroll` under load.
 
-### Large DMG Size
-- **Problem**: DMG size increased to 19MB after osxphotos addition
-- **Impact**: Longer download times
-- **Possible causes**:
-  - osxphotos library size
-  - Bundled dependencies
+**Severity:** Medium — does not block core camera/ML functionality, but breaks face gallery viewing.
 
-### Build Script Reliability
-- **Problem**: Build scripts sometimes fail on clean machines
-- **Impact**: Development friction
-- **Possible causes**:
-  - Missing system dependencies
-  - Path resolution issues
+---
 
-## Platform Compatibility
+## Quality Issues
 
-### macOS Version Support
-- **Problem**: Not tested on all macOS versions
-- **Impact**: Potential compatibility issues
-- **Possible causes**:
-  - Different Python versions
-  - API changes between macOS versions
+### MDL-1: YOLOv8n download URL returns 404
 
-## Priority Levels
+**Status:** ⚠️ Documented
 
-### High Priority
-1. Slow startup
-2. Face enrollment failures
-3. Camera stream drops
+**Symptom:** Fresh installs of the daemon attempt to download `yolov8n.onnx` from `https://github.com/ultralytics/assets/releases/download/v8.0.0/yolov8n.onnx` and fail with HTTP 404.
 
-### Medium Priority
-1. UI lag during downloads
-2. Touchpad scroll issues
-3. DMG size
+**Workaround:** Manual copy of the model file:
+```bash
+cp models/yolov8n.onnx ~/.clairvoyant-optics/models/
+```
 
-### Low Priority
-1. Memory usage optimization
-2. Build script reliability
-3. macOS version compatibility
+**Fix:** Update `MODEL_URLS` in `src/service/ml_manager.py` to a current URL (e.g., HuggingFace mirror or a tagged Ultralytics release).
 
-## Next Steps
+---
 
-1. Profile startup time to identify bottlenecks
-2. Implement async face enrollment
-3. Add retry logic for camera connections
-4. Optimize build process
-5. Test on multiple macOS versions
+### DAEMON-1: Multiple daemons may run simultaneously
+
+**Status:** ⚠️ Documented
+
+**Symptom:** Two LaunchAgents (`com.nousresearch.clairvoyant.daemon.plist` and `fi.kaikkonen.clairvoyantd.plist`) can both try to start the daemon, leading to socket bind conflicts and process thrashing.
+
+**Workaround:** Only one LaunchAgent should be loaded. The bundled (`fi.kaikkonen.clairvoyantd`) is for the .app install; the dev (`com.nousresearch.clairvoyant.daemon`) is for local source-tree runs.
+
+**Fix:** Add a single-instance check in `daemon.py` startup that fails fast if another daemon is already running.
+
+---
+
+### DAEMON-2: launchctl unload hangs
+
+**Status:** ⚠️ Documented
+
+**Symptom:** Running `launchctl unload ~/Library/LaunchAgents/...plist` hangs for ~30 seconds in some terminal environments.
+
+**Workaround:** Kill the daemon process directly:
+```bash
+pkill -9 -f 'src/service/daemon.py'
+```
+
+**Fix:** Unknown — possibly a launchd bug. Workaround is reliable.
+
+---
+
+## Resolved Issues
+
+### ✓ RES-1: HLS streams did not connect (5.6.3 → 5.6.4)
+
+**Was:** `CameraManager.start()` was failing with `'CameraConfig' object has no attribute 'get'`. Daemon logged "Cameras updated: 2 cameras" but never actually opened a single HLS connection.
+
+**Fixed in 5.6.4:** `src/service/camera_manager.py` now handles both dict and dataclass inputs.
+
+**Verified:** Both cameras connect at 1451/890 FPS HLS decode.
+
+---
+
+### ✓ RES-2: ML models not loaded (5.6.3 → 5.6.4)
+
+**Was:** Daemon never loaded the YOLOv8n model because the model file was missing from `~/.clairvoyant-optics/models/`.
+
+**Fixed in 5.6.4:** Model files copied to the expected location; daemon now logs `YOLOv8 person detector loaded` and `InsightFace face recognizer loaded`.
+
+**Verified:** All 3 models load in <2 seconds after CoreML workaround enabled.
+
+---
+
+### ✓ RES-3: venv pointed at anaconda (5.6.3 → 5.6.4)
+
+**Was:** `venv/bin/python` was a symlink to `/opt/anaconda3/bin/python3.11`. Installing requirements into the venv installed them into the wrong Python's site-packages.
+
+**Fixed in 5.6.4:** Recreated venv with `/usr/local/bin/python3` (Python 3.12.3). Now `venv/bin/python` is a real binary, not a symlink.
+
+---
+
+### ✓ RES-4: FP-1..5 testing gaps (2026-07-01)
+
+**Was:** 113 missing tests across 5 functional areas (web UI, HIG, macOS GUI, state machine, dashboard IPC).
+
+**Fixed:** Implemented 113 new tests, all passing. See CHANGELOG for details.
+
+---
+
+### ✓ RES-5: tkinter settings window broken on macOS Sonoma+ (5.5.0)
+
+**Was:** Settings window failed to render on macOS 14+ due to tkinter rendering issues in unbundled mode.
+
+**Fixed in 5.5.0:** Migrated to SwiftUI-based Settings.app.

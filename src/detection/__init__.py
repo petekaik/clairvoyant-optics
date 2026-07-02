@@ -1,4 +1,4 @@
-"""Henkilötunnistus — moduulin julkinen API."""
+"""Person detection — module public API."""
 
 from .person_detector import PersonDetector
 

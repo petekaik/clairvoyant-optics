@@ -1,6 +1,6 @@
 """Web-hallintapaneeli FastAPI:lla.
 
-Tarjoaa REST-API:n ja staattisen hallintakäyttöliittymän.
+Provides a REST API and a static admin UI.
 """
 
 import json
@@ -64,7 +64,7 @@ class WebServer:
 
         @app.get("/api/status")
         async def status():
-            """Putken tila."""
+            """Pipeline state."""
             if self.pipeline is None:
                 return {"state": "not_initialized"}
 
@@ -165,7 +165,7 @@ class WebServer:
 
         @app.post("/api/test/notification/{camera_name}")
         async def test_notification(camera_name: str):
-            """Lähetä testi-ilmoitus perheenjäsenestä ja palauta snap."""
+            """Send a test notification for a family member and return the snap."""
             if self.pipeline is None:
                 raise HTTPException(503, "Pipeline not initialized")
 
@@ -189,7 +189,7 @@ class WebServer:
 
         @app.post("/api/test/alert/{camera_name}")
         async def test_alert(camera_name: str):
-            """Lähetä testihälytys vieraasta ja palauta snap."""
+            """Send a test alert for a stranger and return the snap."""
             if self.pipeline is None:
                 raise HTTPException(503, "Pipeline not initialized")
 
@@ -231,7 +231,7 @@ class WebServer:
 
         @app.get("/api/telemetry")
         async def telemetry():
-            """Opt-in/out -asetukset: automaattipäivitys + virheraportointi."""
+            """Opt-in/out settings: auto-update + error reporting."""
             cfg = self.config
             return {
                 "auto_update": getattr(cfg, "auto_update", False),
@@ -241,7 +241,7 @@ class WebServer:
         return app
 
     def _get_detection_count(self) -> int:
-        """Päivän tunnistusten määrä."""
+        """Number of detections today."""
         if self.pipeline is None or self.pipeline.face_db is None:
             return 0
         from datetime import datetime

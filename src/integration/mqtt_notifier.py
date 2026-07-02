@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class MQTTNotifier:
-    """Lähettää tunnistustapahtumat MQTT:lla Home Assistantiin."""
+    """Publishes detection events over MQTT to Home Assistant."""
 
     def __init__(
         self,
@@ -34,7 +34,7 @@ class MQTTNotifier:
         self._connected = False
 
     def connect(self) -> bool:
-        """Muodosta yhteys MQTT-brokeriin."""
+        """Connect to the MQTT broker."""
         if not self.broker:
             logger.warning("MQTT broker not configured, skipping")
             return False
@@ -50,7 +50,7 @@ class MQTTNotifier:
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
 
-        # LWT (Last Will Testament) — ilmoita kun yhteys katkeaa
+        # LWT (Last Will Testament) — notify on connection loss
         self._client.will_set(
             self.availability_topic,
             payload="offline",
@@ -68,7 +68,7 @@ class MQTTNotifier:
             return False
 
     def disconnect(self) -> None:
-        """Sulje MQTT-yhteys."""
+        """Close the MQTT connection."""
         if self._client:
             self._client.publish(self.availability_topic, "offline", qos=1, retain=True)
             self._client.loop_stop()

@@ -1,11 +1,11 @@
-"""Akunhallinta ja WiFi-pohjainen Home/Away -tila.
+"""Battery management and WiFi-based Home/Away mode.
 
-Pysäyttää tunnistusputken kun:
+Suspends the detection pipeline when:
 - Läppäri on akulla (ei laturissa) — Battery Saver
 - WiFi-verkko ei ole kotiverkko — Away Mode
 
-Palauttaa putken automaattisesti kun tila normalisoituu.
-Käyttäjän manuaalinen start/stop ohittaa automaattiset säännöt.
+Resumes the pipeline automatically once the condition normalizes.
+Manual start/stop by the user bypasses the automatic rules.
 """
 
 import logging
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class BatteryOptimizer:
-    """Valvoo akkua ja WiFi-verkkoa, ohjaa putken käynnistystä."""
+    """Monitors battery and WiFi network, controls pipeline start/stop."""
 
     def __init__(
         self,
@@ -39,7 +39,7 @@ class BatteryOptimizer:
         self._thread: threading.Thread | None = None
         self._manual_override = False
 
-        # Tila (näkyviin menubariin ja dashboardiin)
+        # State (näkyviin menubariin ja dashboardiin)
         self.suspended_reason: str | None = None
         self.is_on_power: bool = True
         self.is_home_wifi: bool = True
@@ -64,7 +64,7 @@ class BatteryOptimizer:
         return True
 
     def start(self):
-        """Käynnistä valvontasäie."""
+        """Start valvontasäie."""
         if self._running:
             return
         if not self.pause_on_battery and not self.pause_when_away:
@@ -76,7 +76,7 @@ class BatteryOptimizer:
         logger.info("BatteryOptimizer started")
 
     def stop(self):
-        """Pysäytä valvonta."""
+        """Stop valvonta."""
         self._running = False
 
     # ── Internal monitoring ────────────────────────────────────────────
@@ -90,7 +90,7 @@ class BatteryOptimizer:
             time.sleep(self.poll_interval)
 
     def _check_battery(self):
-        """Lue akun tila macOS:lta (pmset)."""
+        """Read battery state from macOS (pmset)."""
         try:
             result = subprocess.run(
                 ["pmset", "-g", "batt"],

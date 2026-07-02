@@ -44,6 +44,7 @@ class MLManager:
         self._camera_manager = camera_manager
         self._running = False
         self._thread: Optional[threading.Thread] = None
+        self._start_lock = threading.Lock()
 
         # Lazy-loaded models
         self.person_detector = None
@@ -108,15 +109,35 @@ class MLManager:
     # ── Lifecycle ───────────────────────────────────────────────────
 
     def start(self) -> None:
-        if self._running:
-            return
-        self._running = True
+        with self._start_lock:
+            if self._running:
+                return
+            self._running = True
         self._models_dir.mkdir(parents=True, exist_ok=True)
+
+        # Pre-initialize the face database so that IPC methods (faces.list,
+        # history, faces.enroll_image) work even before models are loaded.
+        # This also ensures the SQLite lock/connection is created on the
+        # main thread, which is where IPC handlers will access it from.
+        self._init_face_db()
 
         # Start model loading in background
         self._thread = threading.Thread(target=self._load_all, daemon=True)
         self._thread.start()
         logger.info("MLManager starting — models will load in background")
+
+    def _init_face_db(self) -> None:
+        """Initialize FaceDatabase early so IPC methods work even before
+        face recognition models are loaded."""
+        if self.face_db is not None:
+            return
+        try:
+            from src.recognition.face_recognizer import FaceDatabase
+            db_path = self._models_dir.parent / "faces.db"  # ~/.clairvoyant-optics/faces.db
+            self.face_db = FaceDatabase(db_path=db_path)
+            logger.info(f"Face database initialized at {db_path}")
+        except Exception as e:
+            logger.error(f"Failed to initialize face database: {e}")
 
     def _load_all(self) -> None:
         """Background: download missing models, then load ML pipeline."""
@@ -170,9 +191,12 @@ class MLManager:
             logger.warning(f"Face models not found: {det_path} / {rec_path}")
             return
         try:
-            from src.recognition.face_recognizer import FaceDatabase, FaceRecognizer
-            db_path = self._models_dir.parent / "faces.db"  # ~/.clairvoyant-optics/faces.db
-            self.face_db = FaceDatabase(db_path=db_path)
+            from src.recognition.face_recognizer import FaceRecognizer
+            # Reuse the already-initialized face database (created in start()).
+            if self.face_db is None:
+                from src.recognition.face_recognizer import FaceDatabase
+                db_path = self._models_dir.parent / "faces.db"
+                self.face_db = FaceDatabase(db_path=db_path)
             self.face_recognizer = FaceRecognizer(
                 detection_model=det_path,
                 recognition_model=rec_path,

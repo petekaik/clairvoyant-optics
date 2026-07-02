@@ -28,7 +28,7 @@ from src.service.orchestrator import Orchestrator
 
 logger = logging.getLogger("clairvoyantd")
 
-VERSION = "5.6.3"
+VERSION = "5.7.0"
 
 
 _web_proc: subprocess.Popen | None = None
@@ -130,7 +130,7 @@ def _enroll_face(orchestrator, params: dict) -> dict:
     name = params.get("name", "")
     if not name:
         return {"error": {"message": "name required"}}
-    
+
     # Use specified camera or first available camera
     camera_name = params.get("camera")
     if not camera_name and orchestrator.camera_manager:
@@ -138,32 +138,83 @@ def _enroll_face(orchestrator, params: dict) -> dict:
         available_cameras = list(orchestrator.camera_manager._readers.keys())
         if available_cameras:
             camera_name = available_cameras[0]
-    
+
     if not camera_name:
         return {"error": {"message": "no camera specified and none available"}}
-    
+
     # Get snapshot from selected camera
     import cv2
     import tempfile
     from pathlib import Path
-    
+
     snap = None
     if orchestrator.camera_manager:
         snap = orchestrator.camera_manager.get_snapshot(camera_name)
-    
+
     if not snap:
         return {"error": {"message": f"no snapshot available from camera '{camera_name}'"}}
-    
+
     # Save snapshot to temp file
     tmp = Path(tempfile.mktemp(suffix=".jpg"))
     tmp.write_bytes(snap)
-    
+
     try:
         count = ml.face_recognizer.enroll_person([tmp], name) if ml and ml.face_recognizer else 0
         tmp.unlink(missing_ok=True)
         return {"result": {"enrolled": True, "images_used": count, "name": name, "camera": camera_name}}
     except Exception as e:
         tmp.unlink(missing_ok=True)
+        return {"error": {"message": str(e)}}
+
+
+def _enroll_face_image(orchestrator, params: dict) -> dict:
+    """Enroll (or update) a person from a single image sent over IPC.
+
+    Expected params:
+      - name (str): Person's name
+      - image (str): Base64-encoded image bytes (JPEG or PNG)
+      - camera (str, optional): Camera name (informational)
+
+    Returns:
+      {result: {ok: bool, message: str, samples: int, detection_confidence: float}}
+    """
+    import base64
+    import logging
+
+    log = logging.getLogger("clairvoyantd.faces")
+
+    name = params.get("name", "").strip()
+    image_b64 = params.get("image", "")
+    camera = params.get("camera", "")
+
+    if not name:
+        return {"error": {"message": "name required"}}
+    if not image_b64:
+        return {"error": {"message": "image (base64) required"}}
+
+    try:
+        image_bytes = base64.b64decode(image_b64)
+    except Exception as e:
+        return {"error": {"message": f"invalid base64 image data: {e}"}}
+
+    if not orchestrator.ml_manager or not orchestrator.ml_manager.face_recognizer:
+        return {"error": {"message": "face recognizer not initialized"}}
+
+    try:
+        result = orchestrator.ml_manager.face_recognizer.enroll_from_image_bytes(
+            image_bytes=image_bytes,
+            name=name,
+            camera=camera,
+        )
+        if result.get("ok"):
+            log.info(
+                f"Enrolled sample for '{name}' via IPC "
+                f"(samples={result.get('samples')}, "
+                f"detection_conf={result.get('detection_confidence')})"
+            )
+        return {"result": result}
+    except Exception as e:
+        log.exception(f"face.enroll_image failed for '{name}'")
         return {"error": {"message": str(e)}}
 
 
@@ -403,6 +454,7 @@ def _build_ipc_methods(config_store: ConfigStore, orchestrator: Orchestrator) ->
         "config.reload": config_reload,
         "cameras.list": cameras_list,
         "faces.list": faces_list,
+        "faces.enroll_image": lambda params: _enroll_face_image(orchestrator, params),
         "history": history,
         "snapshot": snapshot,
         "ping": ping,

@@ -1,11 +1,11 @@
-"""Pääsilmukka — orkestroi koko tunnistusputken.
+"""Main loop — orchestrates the full detection pipeline.
 
 Arkkitehtuuri:
 1. Lue HLS-streamit (Low/Medium resoluutio)
-2. Henkilötunnistus (YOLOv8n) jokaisesta framesta
-3. Jos henkilö havaittu → hae snap JPEG kameralta (1080p)
-4. Kasvojentunnistus (InsightFace) snap-kuvasta
-5. Lähetä tulos: macOS-notifikaatio + valinnainen MQTT
+2. Person detection (YOLOv8n) on every frame
+3. If a person is detected → fetch a 1080p snap JPEG from the camera
+4. Face recognition (InsightFace) on the snap image
+5. Send tulos: macOS-notifikaatio + valinnainen MQTT
 """
 
 import logging
@@ -29,12 +29,12 @@ logger = logging.getLogger(__name__)
 
 
 class DetectionPipeline:
-    """Pääputki: yhdistää streamit, tunnistuksen ja MQTT:n."""
+    """Main pipeline: combines streams, detection and MQTT."""
 
     def __init__(self, config: Config):
         self.config = config
 
-        # Tietokanta
+        # Infokanta
         db_path = config.project_root / "data" / "faces.db"
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self.face_db = FaceDatabase(db_path)
@@ -118,7 +118,7 @@ class DetectionPipeline:
                 )
 
     def start(self) -> None:
-        """Käynnistä putki."""
+        """Start the pipeline."""
         if self._running:
             return
 
@@ -130,7 +130,7 @@ class DetectionPipeline:
         logger.info(f"  Debounce: {self._debounce_seconds}s")
         logger.info(f"  Registered faces: {len(self.face_db.get_all_faces())}")
 
-        # Käynnistä streamit
+        # Start streamit
         for stream in self.streams.values():
             stream.start()
 
@@ -147,7 +147,7 @@ class DetectionPipeline:
             self.stop()
 
     def stop(self) -> None:
-        """Pysäytä putki siististi."""
+        """Stop the pipeline cleanly."""
         self._running = False
         for stream in self.streams.values():
             stream.stop()
@@ -169,7 +169,7 @@ class DetectionPipeline:
                 if stream is None:
                     continue
 
-                # Haetaan frame vain joka N:s
+                # Read a frame only every Nth iteration
                 frame_counter += 1
                 if frame_counter % interval != 0:
                     continue
@@ -185,7 +185,7 @@ class DetectionPipeline:
             time.sleep(0.05)
 
     def _process_frame(self, frame, cam: CameraConfig) -> None:
-        """Prosessoi yksi frame: henkilötunnistus → kasvojentunnistus."""
+        """Process a single frame: person detection → face recognition."""
 
         # 1. Person detection (low-res frame)
         persons = self.person_detector.detect(frame)
@@ -237,19 +237,19 @@ class DetectionPipeline:
             # Piirrä bounding boxit debug-kuvaan (valinnainen)
             self._draw_debug(snap_frame, face_results, cam.name)
 
-        # Tarkista ketkä poistuivat (vain jos kasvontunnistus käytössä)
+        # Validate who left (only if face recognition is enabled)
         if self.face_recognizer is not None:
             self._handle_gone_persons(cam.name, current_names)
 
     def _fetch_snap(self, snap_url: str, timeout: float = 2.0) -> Optional:
-        """Hae snap JPEG -kuva kameralta.
+        """Fetch a snap JPEG image from the camera.
 
         Args:
             snap_url: Kameran snap-URL (https://...)
             timeout: HTTP-aikakatkaisu sekunteina
 
         Returns:
-            BGR-kuva numpy arrayna tai None jos haku epäonnistui.
+            BGR-kuva numpy arrayna tai None jos haku failed.
         """
         if not snap_url:
             return None
@@ -275,7 +275,7 @@ class DetectionPipeline:
             return None
 
     def _handle_gone_persons(self, camera: str, current_names: set[str]) -> None:
-        """Tarkista ketkä poistuivat kuvasta ja lähetä gone-ilmoitus."""
+        """Validate ketkä poistuivat kuvasta ja lähetä gone-ilmoitus."""
         previous = self._active_persons.get(camera, set())
 
         gone = previous - current_names
@@ -307,7 +307,7 @@ class DetectionPipeline:
                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1
             )
 
-        # Tallenna debug-kuva
+        # Save debug-kuva
         debug_dir = self.config.project_root / "debug"
         debug_dir.mkdir(exist_ok=True)
         timestamp = int(time.time())
@@ -323,14 +323,14 @@ def main() -> None:
     """Sovelluksen sisäänmenopiste."""
     import argparse
 
-    parser = argparse.ArgumentParser(description="Clairvoyant-Optics — paikallinen kasvojentunnistus")
+    parser = argparse.ArgumentParser(description="Clairvoyant-Optics — local face recognition")
     parser.add_argument(
         "--env", type=Path, default=None,
-        help="Polku .env-tiedostoon (oletus: projektin juuri/.env)"
+        help="Path to the .env file (default: project root/.env)"
     )
     parser.add_argument(
         "--enroll", type=str, nargs=2, metavar=("NAME", "IMAGE_DIR"),
-        help="Rekisteröi henkilö hakemiston kuvista"
+        help="Enroll a person from directory images"
     )
     parser.add_argument(
         "--list-faces", action="store_true",
@@ -350,7 +350,7 @@ def main() -> None:
         _do_list_faces(config)
         return
 
-    # Normaali ajo: käynnistä putki
+    # Normal run: start the pipeline
     global _pipeline
     _pipeline = DetectionPipeline(config)
     _pipeline.start()
@@ -372,7 +372,7 @@ def _do_enroll(config: Config, name: str, img_dir: Path) -> None:
         recognition_threshold=config.detection.recognition_threshold,
     )
 
-    # Hae kaikki kuvat hakemistosta
+    # Find all images in the directory
     image_extensions = {".jpg", ".jpeg", ".png", ".webp"}
     images = [p for p in img_dir.glob("*") if p.suffix.lower() in image_extensions]
 

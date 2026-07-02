@@ -1,13 +1,13 @@
 """Automaattinen sovelluspäivitys GitHub Releasesin kautta.
 
-Tarkistaa GitHub Releases API:sta uusimman version, vertaa asennettuun,
-ja tarvittaessa lataa + asentaa uuden version. Opt-in: AUTO_UPDATE=true.
+Checks GitHub Releases API:sta uusimman version, vertaa asennettuun,
+and optionally downloads + installs a new version. Opt-in: AUTO_UPDATE=true.
 
 Arkkitehtuuri:
 - Manuaalinen: "Check for Updates..." menubarissa → ilmoittaa jos uutta on
 - Automaattinen: taustasäie tarkistaa 6h välein, ilmoittaa notificationilla
-- Asennus: käynnistää ulkoisen skriptin joka korvaa .app:n (ei voi korvata
-  itseään ajon aikana), tai käyttäjälle pelkkä notifikaatio + latauslinkki
+- Install: launches an external script that replaces the .app (cannot replace
+  itself while running), or shows the user a notification with a download link
 """
 
 import json
@@ -44,7 +44,7 @@ class Updater:
         self._thread: Optional[threading.Thread] = None
 
     def check_for_update(self) -> Optional[dict]:
-        """Tarkista onko uudempaa versiota saatavilla.
+        """Validate onko uudempaa versiota saatavilla.
 
         Returns:
             {version, url, body, published_at} tai None jos ajantasalla.
@@ -76,7 +76,7 @@ class Updater:
             return None
 
     def download_update(self, asset_url: str) -> Optional[Path]:
-        """Lataa päivityspaketti."""
+        """Loads päivityspaketti."""
         try:
             tmppath = Path(tempfile.gettempdir()) / "clairvoyant-update.dmg"
             logger.info(f"Downloading update from {asset_url}...")
@@ -137,7 +137,7 @@ class Updater:
     # ── Taustapäivityksen elinkaari ─────────────────────────────
 
     def start_background(self, interval_hours: float = 6.0):
-        """Käynnistä automaattinen taustatarkistus.
+        """Start automaattinen taustatarkistus.
 
         Args:
             interval_hours: Kuinka usein tarkistetaan (oletus 6h).
@@ -154,7 +154,7 @@ class Updater:
         logger.info(f"Auto-update background checker started (every {interval_hours}h)")
 
     def stop_background(self):
-        """Pysäytä taustatarkistus."""
+        """Stop taustatarkistus."""
         self._running = False
         logger.info("Auto-update background checker stopped")
 
@@ -181,14 +181,14 @@ class Updater:
     # ── Apumetodit ──────────────────────────────────────────────
 
     def _get_latest_release(self) -> Optional[dict]:
-        """Hae uusin release GitHub API:sta."""
+        """Fetch the latest release from the GitHub API."""
         url = f"{self._api_base}/releases/latest"
         req = urllib.request.Request(url, headers={
             "Accept": "application/vnd.github.v3+json",
             "User-Agent": "Clairvoyant-Optics-Updater/1.0",
         })
 
-        # Lisää token jos saatavilla (nostaa rate-limitin 60 → 5000/h)
+        # Add token jos saatavilla (nostaa rate-limitin 60 → 5000/h)
         token = os.getenv("GITHUB_TOKEN", "")
         if token:
             req.add_header("Authorization", f"token {token}")

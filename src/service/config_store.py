@@ -28,8 +28,8 @@ CONFIG_BACKUP_DIR = CONFIG_DIR / "config-backups"
 # ── Schema ─────────────────────────────────────────────────────────────
 
 DEFAULT_CONFIG_YAML = """# Clairvoyant-Optics v5.0 Configuration
-# Muokkaa Settings.app:sta (GUI) tai suoraan tästä tiedostosta.
-# Service-layer (clairvoyantd) lataa tämän automaattisesti SIGHUP:lla.
+# Edit from Settings.app (GUI) or directly from this file.
+# The service layer (clairvoyantd) reloads this automatically via SIGHUP.
 
 general:
   log_level: INFO

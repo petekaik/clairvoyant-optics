@@ -1,4 +1,4 @@
-"""Konfiguraation lataus .env-tiedostosta."""
+"""Load configuration from a .env file."""
 
 import os
 from pathlib import Path
@@ -93,10 +93,10 @@ class Config:
 
 
 def load_config(env_path: Optional[Path] = None) -> Config:
-    """Lataa konfiguraatio .env-tiedostosta.
+    """Loads configuration from a .env file.
 
-    Jos env_path on annettu, ladataan kyseisestä tiedostosta.
-    Muuten käytetään projektin juuressa olevaa .env-tiedostoa.
+    If env_path is given, load from that file.
+    Otherwise use the .env file at the project root.
     """
     if env_path is None:
         # Etsi projektin juuri (2 tasoa ylös src/config.py:stä)
@@ -109,7 +109,7 @@ def load_config(env_path: Optional[Path] = None) -> Config:
     models_dir = Path(_env("MODELS_DIR", "./models"))
 
     cameras = []
-    # Tuki dynaamiselle määrälle kameroita (CAM1, CAM2, ...)
+    # Support dynaamiselle määrälle kameroita (CAM1, CAM2, ...)
     for i in range(1, 10):
         stream = _env(f"CAM{i}_STREAM")
         if not stream:
@@ -149,7 +149,7 @@ def load_config(env_path: Optional[Path] = None) -> Config:
 
 
 def _load_dotenv(path: Path) -> None:
-    """Yksinkertainen .env-lataaja ilman python-dotenv-riippuvuutta."""
+    """A simple .env loader without a python-dotenv dependency."""
     with open(path) as f:
         for line in f:
             line = line.strip()

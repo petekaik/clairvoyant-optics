@@ -1,20 +1,20 @@
 """Automaattinen virheraportointi GitHub Issuesiin — opt-in.
 
-Kaappaa käsittelemättömät poikkeukset ja luo GitHub Issueen
-stack tracen, ympäristötiedot ja redacted konfiguraation.
+Captures unhandled exceptions and files a GitHub Issue
+stack trace, environment info, and redacted configuration.
 
-Opt-in: ERROR_REPORTING=true .env-tiedostossa. Oletuksena pois päältä.
+Opt-in: ERROR_REPORTING=true in .env file. Disabled by default.
 
-Käynnistys:
+Startup:
     from src.macos.error_reporter import install_error_reporter
     install_error_reporter("petekaik/clairvoyant-optics")
 
-Versiokehitysautomaatio:
+Versionnnkehitysautomaatio:
     GitHub Actions -workflow "Error Issue Analyzer" (`.github/workflows/error-analyzer.yml`)
     analysoi `auto-reported` + `bug` -labeleilla merkityt issuet kerran päivässä.
     Se ryhmittelee virheet tyypin mukaan, tunnistaa toistuvat patternit, ja generoi
-    yhteenvedon → luo prio-gh-issuen kehittäjälle. Tämä mahdollistaa jatkuvan
-    parantamisen ilman että käyttäjän tarvitsee manuaalisesti raportoida.
+    summary → file a high-priority GitHub issue for the developer. This enables continuous
+    improvement without requiring the user to file a report manually.
 """
 
 import json
@@ -127,7 +127,7 @@ class ErrorReporter:
     ) -> Optional[str]:
         """Raportoi poikkeus GitHub Issueen — vain jos opt-in on päällä.
 
-        Palauttaa issue-URL:n tai None.
+        Returns issue-URL:n tai None.
         """
         if not self.enabled:
             logger.debug("Error reporting disabled (opt-in required: ERROR_REPORTING=true)")
@@ -214,7 +214,7 @@ _error_reporter: Optional[ErrorReporter] = None
 def install_error_reporter(repo: str = "petekaik/clairvoyant-optics") -> bool:
     """Asenna globaali virheraportoija excepthookiin.
 
-    Palauttaa True jos raportointi on päällä, False jos ei.
+    Returns True jos raportointi on päällä, False jos ei.
     """
     global _error_reporter
     _error_reporter = ErrorReporter(repo=repo)

@@ -1,4 +1,4 @@
-"""YOLOv8 henkilötunnistus ONNX/CoreML-malleilla."""
+"""YOLOv8 person detection using ONNX / CoreML models."""
 
 import cv2
 import numpy as np
@@ -11,12 +11,12 @@ logger = logging.getLogger(__name__)
 
 
 class PersonDetector:
-    """YOLOv8-pohjainen henkilötunnistus.
+    """YOLOv8-based person detection.
 
     Tukee ONNX- ja CoreML-malleja. M1:llä CoreML on nopein.
     """
 
-    # COCO-luokat: 0 = person
+    # COCO classes: 0 = person
     PERSON_CLASS = 0
 
     def __init__(self, model_path: Path, confidence_threshold: float = 0.5):
@@ -31,7 +31,7 @@ class PersonDetector:
         self._load_model()
 
     def _load_model(self) -> None:
-        """Lataa malli — yritä CoreML, fallback ONNX."""
+        """Load the model — try CoreML first, fall back to ONNX."""
 
         if not self.model_path.exists():
             raise FileNotFoundError(f"Model not found: {self.model_path}")
@@ -43,19 +43,26 @@ class PersonDetector:
         elif suffix in (".mlpackage", ".mlmodel"):
             self._load_coreml()
         else:
-            # Yritä ONNX oletuksena
+            # Try ONNX as the default
             logger.warning(f"Unknown model format '{suffix}', trying ONNX...")
             self._load_onnx()
 
     def _load_onnx(self) -> None:
-        """Lataa ONNX-malli onnxruntimella."""
+        """Loads ONNX-malli onnxruntimella."""
+        import os
         import onnxruntime as ort
 
-        # Apple Silicon: CoreML Execution Provider jos saatavilla
+        # Apple Silicon: use the CoreML Execution Provider if available
         providers = ort.get_available_providers()
         logger.info(f"Available ONNX providers: {providers}")
 
-        if "CoreMLExecutionProvider" in providers:
+        # Ympäristömuuttuja CLAIRVOYANT_DISABLE_COREML=1 ohittaa CoreML:n
+        # macOS 26 (Tahoe) + onnxruntime 1.27 + ANE -lukkiutumisen takia
+        disable_coreml = os.environ.get("CLAIRVOYANT_DISABLE_COREML", "").lower() in (
+            "1", "true", "yes"
+        )
+
+        if "CoreMLExecutionProvider" in providers and not disable_coreml:
             logger.info("Using CoreMLExecutionProvider for ONNX")
             sess_options = ort.SessionOptions()
             self._model = ort.InferenceSession(
@@ -64,18 +71,25 @@ class PersonDetector:
                 providers=["CoreMLExecutionProvider", "CPUExecutionProvider"],
             )
         else:
+            if disable_coreml:
+                logger.info(
+                    "CLAIRVOYANT_DISABLE_COREML=1 → forcing CPUExecutionProvider "
+                    "(workaround for macOS 26 + ANE hang)"
+                )
+            else:
+                logger.info("Using CPUExecutionProvider (CoreML not available)")
             self._model = ort.InferenceSession(
                 str(self.model_path), providers=["CPUExecutionProvider"]
             )
 
-        # Hae input-koko mallin metadatasta
+        # Extract input size from model metadata
         input_shape = self._model.get_inputs()[0].shape
         if len(input_shape) == 4:
             self._input_height = input_shape[2] if isinstance(input_shape[2], int) else 640
             self._input_width = input_shape[3] if isinstance(input_shape[3], int) else 640
 
     def _load_coreml(self) -> None:
-        """Lataa CoreML-malli."""
+        """Loads CoreML-malli."""
         try:
             import coremltools as ct
 
@@ -84,7 +98,7 @@ class PersonDetector:
             self._use_coreml = True
         except ImportError:
             logger.warning("coremltools not installed, falling back to ONNX")
-            # Yritä löytää ONNX-versio samasta hakemistosta
+            # Try to find an ONNX version in the same directory
             onnx_path = self.model_path.with_suffix(".onnx")
             if onnx_path.exists():
                 self.model_path = onnx_path
@@ -185,7 +199,7 @@ class PersonDetector:
         """CoreML-inferenssi."""
         # CoreML odottaa tyypillisesti CHW-muotoa ilman batch-dimensiota
         result = self._model.predict({"image": input_tensor[0]})
-        # CoreML output vaihtelee, hae ensimmäinen output
+        # CoreML output shape varies; take the first output
         output = list(result.values())[0]
         if isinstance(output, list):
             output = np.array(output)

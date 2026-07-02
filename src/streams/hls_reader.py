@@ -1,4 +1,4 @@
-"""HLS-videovirtojen luku OpenCV:llä."""
+"""HLS video stream reader using OpenCV."""
 
 import cv2
 import time
@@ -11,7 +11,12 @@ logger = logging.getLogger(__name__)
 
 
 class HLSStreamReader:
-    """Lukee HLS-streamia ja tarjoaa viimeisimmän framen."""
+    """Reads an HLS stream and exposes the latest decoded frame.
+
+    Runs a dedicated reader thread that re-establishes the connection on
+    failure (with exponential backoff) and continuously fills a small
+    ring buffer of recent frames.
+    """
 
     def __init__(
         self,
@@ -36,7 +41,7 @@ class HLSStreamReader:
         self._frames_read: int = 0
 
     def start(self) -> None:
-        """Käynnistä taustasäie streamin lukemiseen."""
+        """Spawn a background thread to read from the stream."""
         if self._running:
             return
         self._running = True
@@ -45,14 +50,14 @@ class HLSStreamReader:
         logger.info(f"[{self.name}] HLS stream reader started: {self.stream_url}")
 
     def stop(self) -> None:
-        """Pysäytä streamin luku."""
+        """Stop stream reading."""
         self._running = False
         if self._thread:
             self._thread.join(timeout=5.0)
         self._release_capture()
 
     def _open_capture(self) -> bool:
-        """Avaa HLS-stream VideoCapturen kautta."""
+        """Open the HLS stream via a VideoCapture."""
         self._release_capture()
 
         # OpenCV HLS-tuki vaatii ffmpeg-backendin
@@ -77,7 +82,7 @@ class HLSStreamReader:
             self._cap = None
 
     def _read_loop(self) -> None:
-        """Pääsilmukka: lue frameja ja yhdistä tarvittaessa uudelleen."""
+        """Main loop: read frames and reconnect on failure."""
         reconnect_attempts = 0
 
         while self._running:
@@ -110,10 +115,10 @@ class HLSStreamReader:
             self._frame_buffer.append(frame)
 
     def get_latest_frame(self) -> Optional[tuple]:
-        """Hae viimeisin frame.
+        """Return the most recent frame.
 
         Returns:
-            Tuple (frame, timestamp) tai None jos ei frameja saatavilla.
+            Tuple (frame, timestamp) or None if no frames are available.
         """
         if self._frame_buffer:
             frame = self._frame_buffer[-1]

@@ -245,18 +245,22 @@ class Orchestrator:
             self.camera_manager.start()
 
             # Initialize MLManager (if models configured)
-            project_root = Path(__file__).resolve().parent.parent.parent  # ~/projects/Clairvoyant-Optics
-            models_dir = project_root / cfg.models.dir
-            if not models_dir.exists():
-                models_dir = project_root / "models"  # fallback
-
+            # Reuse the one created in main() if available — otherwise create new.
             from src.service.ml_manager import MLManager
-            self.ml_manager = MLManager(
-                config=cfg,
-                models_dir=models_dir,
-                orchestrator=self,
-                camera_manager=self.camera_manager,
-            )
+            if self.ml_manager is None:
+                # Resolve models dir: prefer ~/.clairvoyant-optics/models
+                # (which is where the user's trained models live), then fall
+                # back to a sibling "models" dir of the package.
+                models_dir = Path.home() / ".clairvoyant-optics" / "models"
+                if not models_dir.exists():
+                    project_root = Path(__file__).resolve().parent.parent.parent
+                    models_dir = project_root / "models"
+                self.ml_manager = MLManager(
+                    config=cfg,
+                    models_dir=models_dir,
+                    orchestrator=self,
+                    camera_manager=self.camera_manager,
+                )
             self.ml_manager.start()
 
             # Initialize NotificationBus

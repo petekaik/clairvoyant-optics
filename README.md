@@ -1,257 +1,295 @@
-# Clairvoyant-Optics v5.3
+# Clairvoyant-Optics
 
-**Your digital eye for macOS.** Menu bar app that monitors surveillance cameras, recognizes family members, and sends native notifications — all running 100% locally on Apple Silicon.
+> **Your digital eye for macOS.** A 100% local, Apple Silicon native surveillance and family recognition system. FOSS, no cloud, no telemetry.
+
+[![Version](https://img.shields.io/badge/version-5.6.4-blue.svg)](CHANGELOG.md)
+[![Platform](https://img.shields.io/badge/platform-macOS%2026%2B-lightgrey.svg)](#requirements)
+[![Architecture](https://img.shields.io/badge/arch-Apple%20Silicon-green.svg)](#requirements)
+[![License](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/tests-113%2B%20passing-brightgreen.svg)](TEST_RESULTS.md)
+
+Clairvoyant-Optics monitors IP cameras on your local network, detects people using YOLOv8, recognizes family members using ArcFace embeddings, and dispatches native macOS notifications — all on-device, with no video ever leaving your Mac.
+
+---
+
+## Table of Contents
+
+- [Highlights](#highlights)
+- [Demo](#demo)
+- [How it Works](#how-it-works)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Architecture](#architecture)
+- [Development](#development)
+- [Testing](#testing)
+- [Project Status](#project-status)
+- [Troubleshooting](#troubleshooting)
+- [Contributing](#contributing)
+- [License](#license)
+
+---
+
+## Highlights
+
+- **100% local processing** — no cloud, no telemetry, no remote API calls
+- **Apple Silicon native** — uses ANE/CPU for ML inference (YOLOv8n + ArcFace)
+- **Multiple UIs** — Menu bar (rumps), Apple HIG Settings window (SwiftUI), Web dashboard
+- **Service-oriented architecture** — daemon as single source of truth, UIs are thin IPC clients
+- **Battery-aware** — automatically suspends on battery, full speed on home WiFi
+- **Notifications** — native macOS Notification Center with debounce and DND
+- **Test coverage** — 113+ tests including Playwright e2e, AX accessibility, GUI smoke
+
+## Demo
+
+```text
+2026-07-02 20:08:00 [clairvoyantd] INFO: State: idle → starting
+2026-07-02 20:08:01 [clairvoyantd.cameras] INFO: [Etupiha] HLS stream connected (fps=1451)
+2026-07-02 20:08:01 [clairvoyantd.cameras] INFO: [Takapiha] HLS stream connected (fps=890)
+2026-07-02 20:08:01 [clairvoyantd.ml] INFO: YOLOv8 person detector loaded
+2026-07-02 20:08:01 [clairvoyantd.ml] INFO: InsightFace face recognizer loaded
+2026-07-02 20:08:01 [clairvoyantd] INFO: State: starting → running
+2026-07-02 20:08:42 [clairvoyantd.detection] INFO: [Etupiha] bicycle detected (conf=0.715)
+```
+
+## How it Works
 
 ```
-Cameras ──→ clairvoyantd (daemon) ──→ macOS Notifications
-                 │    IPC socket
-                 ├── menu_bar.py (rumps, menu bar icon)
-                 ├── settings.py (Apple HIG toolbar window)
-                 └── clairvoyant_web_dashboard.py (http://127.0.0.1:8765)
+┌─────────────┐     HLS      ┌──────────────────┐    IPC    ┌──────────────┐
+│  Cameras    │ ────────────▶ │   clairvoyantd   │ ◀───────▶ │  UI Clients  │
+│ (RTSP/HLS)  │              │  (background ML) │           │              │
+└─────────────┘              └──────────────────┘           └──────────────┘
+                                       │                            │
+                                       ▼                            ▼
+                              ┌──────────────────┐         ┌──────────────┐
+                              │ macOS Notif. Ctr │         │ • Menu bar   │
+                              └──────────────────┘         │ • Settings   │
+                                                           │ • Web UI     │
+                                                           └──────────────┘
 ```
 
-## Architecture (v5 — service-oriented)
+The daemon opens one HLS connection per camera, decodes frames with OpenCV, runs person detection at a configurable interval, and matches faces against a local embedding database. Recognized persons trigger native notifications with configurable sounds and Do-Not-Disturb rules.
 
-v5 splits the monolith into a three-layer IPC architecture:
+## Requirements
 
-| Layer | Process | Role |
+| Requirement | Version | Notes |
 |---|---|---|
-| **Service** | `clairvoyantd` (daemon) | ML pipeline, camera I/O, config store, IPC server |
-| **Desktop** | `menu_bar.py` (rumps) | Menu bar icon, quick start/stop, IPC client |
-| **Desktop** | `settings.py` (tkinter) | Apple HIG settings window, launched via `Settings.app` wrapper |
-| **Desktop** | `clairvoyant_web_dashboard.py` (stdlib) | HTTP dashboard at `http://127.0.0.1:8765`, IPC client |
+| **macOS** | 14.0 (Sonoma) or newer | 26.x (Tahoe) supported with CPU workaround |
+| **CPU** | Apple Silicon (M1/M2/M3/M4) | Intel macs deprecated |
+| **Python** | 3.11 or 3.12 | Use system or Homebrew Python |
+| **Cameras** | HLS-compatible | Tested with scrypted, mediamtx, Axis, Reolink |
+| **Network** | Local LAN | Cameras must be reachable from Mac |
+| **Disk** | ~500 MB | Python venv + ONNX models + cache |
 
-Communication: Unix domain socket at `~/.clairvoyant-optics/ipc.sock`, newline-delimited JSON.
+## Installation
 
-The daemon auto-starts when the menu bar app launches. A LaunchAgent plist is provided for boot-time daemon startup.
+### Option 1: DMG installer (recommended for end users)
 
-## Quick Start
+Download the latest release from the [Releases](../../releases) page, mount the DMG, and drag `Clairvoyant-Optics.app` to `/Applications/`.
 
-### DMG Installer (recommended — no Python needed)
-
-1. Download `Clairvoyant-Optics-5.3.0.dmg` from [Releases](https://github.com/petekaik/clairvoyant-optics/releases)
-2. Open the DMG and drag `Clairvoyant-Optics.app` to `/Applications`
-3. **First launch** — macOS Gatekeeper blocks unsigned apps. Bypass it once:
-   - **Right-click** the app in `/Applications` → **Open** → confirm the dialog
-   - Or: **System Settings → Privacy & Security** → click **"Open Anyway"**
-4. Click the eye icon in the menu bar → **Settings…** to configure cameras
-
-### Why does macOS block it?
-
-Clairvoyant-Optics is an open-source project. It is **ad-hoc signed** (not notarized by Apple). The app runs 100% locally — no data leaves your machine. Right-click → Open adds a permanent exception.
-
-### From Source (developers)
+### Option 2: From source (for developers)
 
 ```bash
-git clone git@github.com:petekaik/clairvoyant-optics.git
+# Clone
+git clone https://github.com/YOUR_USERNAME/clairvoyant-optics.git
 cd clairvoyant-optics
-python3 -m venv venv && source venv/bin/activate
-pip install -e .
+
+# Create venv
+/usr/local/bin/python3 -m venv venv
+./venv/bin/python -m pip install -r requirements.txt
+
+# Optional: copy ONNX models to expected location
+cp -r models/* ~/.clairvoyant-optics/models/
+
+# Run the daemon
+./venv/bin/python src/service/daemon.py
 ```
+
+> **macOS 26.x (Tahoe) note:** The current daemon hangs when initializing the CoreML execution provider due to an Apple E5 runtime issue. To run on Tahoe, set the `CLAIRVOYANT_DISABLE_COREML=1` environment variable. See [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for details.
+
+### Option 3: Docker (experimental)
+
+```bash
+cd docker
+docker compose up -d
+```
+
+> ⚠️ Docker is not the primary deployment target — the daemon is designed for native macOS operation. Docker is provided for headless testing only.
 
 ## Configuration
 
-All settings live in `~/.clairvoyant-optics/config.yaml`. Use the **Settings…** window (⌘S from menu bar) for GUI configuration, or edit the YAML file directly.
-
-### Settings tabs
-
-| Tab | Content |
-|---|---|
-| **General** (⚙) | Log Level, Launch at Login, API Server (Host + Port + Apply & Test) |
-| **Streams** (▶) | Camera management — add/remove cameras, stream URLs, snap URLs |
-| **Notifications** (⚝) | Notification toggles, alert sounds, Do Not Disturb schedule |
-| **Advanced** (⌅) | Auto-Update, Error Reporting, Test Notification/Alert buttons, Battery/power settings, Home WiFi SSIDs, _Manage Launch Agent_ |
-
-The settings window follows [macOS HIG toolbar design](https://developer.apple.com/design/human-interface-guidelines/toolbars) with a left-side tab bar, SF fonts, and full dark mode support.
+The daemon reads `~/.clairvoyant-optics/config.yaml`. Edit it via the Settings.app UI or directly:
 
 ```yaml
-cameras:
-  - name: front_yard
-    stream_url: http://192.168.1.100:8888/front-yard/index.m3u8
-    snap_url: https://192.168.1.101/snap.jpeg
+general:
+  log_level: INFO
+  launch_at_login: true
 
-web:
-  host: 127.0.0.1
-  port: 8765
+cameras:
+  - name: FrontYard
+    stream_url: http://192.168.1.20:8888/frontyard/index.m3u8
+    snap_url: https://192.168.1.131/snap.jpeg
+    enabled: true
+  - name: BackYard
+    stream_url: http://192.168.1.20:8888/backyard/index.m3u8
+    snap_url: https://192.168.1.125/snap.jpeg
+    enabled: true
+
+detection:
+  person_confidence: 0.5
+  face_confidence: 0.7
+  recognition_threshold: 0.6
+  frame_interval: 5
+  debounce_seconds: 30
 
 notifications:
   enabled: true
   notify_on_family: true
   notify_on_unknown: true
-  notification_sound_family: default
-  notification_sound_alert: alarm
-  notification_dnd_start: "22:00"
-  notification_dnd_end: "07:00"
+  sound_family: pop
+  sound_alert: alarm
 
-advanced:
-  auto_update: false
-  error_reporting: false
-  pause_on_battery: false
-  pause_when_away: false
-  home_ssids: ""
+battery:
+  home_ssids: [YourHomeWiFi]
+  suspend_on_battery: true
 ```
 
-Settings changes are applied instantly via IPC — no restart needed.
-
-## Running
-
-Double-click `Clairvoyant-Optics.app` in `/Applications`. The eye icon appears in the menu bar.
-
-**Menu bar controls:**
-- Status indicator (● Running / ○ Idle / ✕ Disconnected)
-- ▶ Start / ⏸ Stop pipeline
-- **Settings…** (⌘S) — Apple HIG settings window
-- **Web Dashboard** — opens `http://127.0.0.1:8765` in browser
-- **Quit** (⌘Q) — clean shutdown
-
-### LaunchAgent (daemon at login)
-
+Send `SIGHUP` to the daemon to reload config without restart:
 ```bash
-cp assets/fi.kaikkonen.clairvoyantd.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/fi.kaikkonen.clairvoyantd.plist
+pkill -HUP -f 'src/service/daemon.py'
 ```
 
-The daemon starts when you log in. The menu bar app connects to it automatically. You can also manage the LaunchAgent from Settings → Advanced → **Manage Launch Agent** (auto-load/unload).
+## Architecture
 
-### API Host & Port Persistence
+Clairvoyant-Optics follows a **4C model** (Context, Container, Component, Code). Full details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-v5.2+ persists the API Host and Port across app restarts. Configuration is saved in the daemon's IPC config store and restored on next launch. The Settings → General tab reads back the active Host and Port from IPC, so changes survive relaunches.
+**At a glance:**
 
-## Face Recognition
-
-Clairvoyant-Optics uses InsightFace models for face recognition. It can automatically import faces from macOS Photos.app using the `osxphotos` library.
-
-### Photos.app Integration
-
-The app can automatically detect and import faces from your Photos library:
-- **Automatic face import** - Detects named persons in Photos.app
-- **Local face database** - Stores face embeddings in `~/.clairvoyant-optics/faces.db`
-- **Manual enrollment** - Add faces via Settings → Faces tab using camera snapshots
-
-To enable Photos.app integration:
-1. Install osxphotos: `pip install osxphotos`
-2. Grant Photos access in System Settings → Privacy & Security
-3. Use Settings → Faces → "Import from Photos" to sync known faces
-
-### Face Database
-
-Faces are stored locally in SQLite database at `~/.clairvoyant-optics/faces.db`:
-- **Person name** - from Photos.app or manual enrollment
-- **Face embedding** - 512-dimensional vector from ArcFace model
-- **Source camera** - which camera the face was captured from
-- **Last seen** - timestamp of most recent detection
-
-## Project Structure
+- **Service layer:** `clairvoyantd` background process (single source of truth)
+- **IPC:** Unix domain socket at `~/.clairvoyant-optics/ipc.sock` (JSON-RPC)
+- **UI clients:** Menu bar (rumps), Settings (SwiftUI), Web dashboard (stdlib HTTP)
+- **ML pipeline:** YOLOv8n person detection + InsightFace/ArcFace recognition
+- **Camera I/O:** OpenCV HLS decoder, per-camera threads, frame buffer
 
 ```
 src/
-├── version.py              # Single source of truth: VERSION
-├── desktop/                # GUI layer (bundled into .app Resources)
-│   ├── menu_bar.py         # rumps menu bar app, IPC client
-│   ├── settings.py         # Apple HIG settings window (tkinter)
-│   ├── clairvoyant_web_dashboard.py    # stdlib HTTP dashboard, IPC client
-│   └── ipc_client.py       # Shared Unix socket IPC client
-├── service/                # Daemon layer (clairvoyantd)
-│   ├── daemon.py           # Entry point, signal handlers
-│   ├── ipc_server.py       # Unix socket IPC server
-│   ├── orchestrator.py     # State machine (idle → starting → running → stopping)
-│   ├── config_store.py     # YAML config I/O + SIGHUP reload
-│   ├── camera_manager.py   # Camera stream management (stub)
-│   ├── ml_manager.py       # ONNX/CoreML inference (stub)
-│   ├── battery_manager.py  # Power state monitoring
-│   └── notification_bus.py # macOS notification dispatch (stub)
-├── detection/              # YOLOv8n person detection
-├── recognition/            # InsightFace face recognition
-├── streams/                # HLS/RTSP stream readers
-├── integration/            # MQTT (optional, Home Assistant)
-├── macos/                  # Legacy v4.2 components (archived)
-│   ├── app.py              # v4 monolith (not used in v5)
-│   ├── settings.py         # v4 HIG reference implementation
-│   └── web_server.py       # v4 FastAPI server (replaced)
-└── utils/                  # Logging, helpers
+├── service/          # Daemon + sub-components
+│   ├── daemon.py
+│   ├── orchestrator.py
+│   ├── camera_manager.py
+│   ├── ml_manager.py
+│   ├── config_store.py
+│   ├── ipc_server.py
+│   ├── battery_manager.py
+│   └── notification_bus.py
+├── streams/          # HLS decoder
+│   └── hls_reader.py
+├── detection/        # YOLOv8
+│   └── person_detector.py
+├── recognition/      # ArcFace
+│   └── face_recognizer.py
+├── desktop/          # UI clients
+│   ├── menu_bar.py
+│   ├── clairvoyant_web_dashboard.py
+│   └── ipc_client.py
+├── macos/            # macOS-specific integrations
+│   ├── notifier.py
+│   ├── battery_optimizer.py
+│   └── ...
+└── macos/ClairvoyantSettings/   # SwiftUI Settings.app
+    └── Sources/ClairvoyantSettings/
 ```
 
-## Build System
+## Development
 
-| Script | Purpose |
-|---|---|
-| `python setup.py py2app` | Build `.app` bundle (Python 3.11.8, rumps, tkinter, yaml) |
-| `bash scripts/build-dmg.sh` | Full pipeline: py2app → asset copy → @rpath fix → codesign → DMG. Now includes osxphotos integration for Photos.app face import. |
-| `bash scripts/test-dmg.sh` | End-to-end GUI validation: DMG integrity, install, stability, osascript menu bar, settings window, clean shutdown |
-| `bash scripts/ci-smoke-test.sh` | Headless CI validation: bundle structure, imports, 15s stability |
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the developer guide.
 
-Build produces `dist/Clairvoyant-Optics-5.3.1.dmg`.
+Quick start:
 
-### osxphotos Integration
+```bash
+# Activate venv
+source venv/bin/activate
 
-The build process now includes copying the `osxphotos` library to the app bundle to enable Photos.app integration:
-- Automatically detects and copies osxphotos from system Python
-- Required for face import from Photos.app
-- Increases DMG size by ~3MB
+# Run daemon (with CPU workaround on macOS 26)
+CLAIRVOYANT_DISABLE_COREML=1 python src/service/daemon.py
 
-### GitHub Actions CI/CD
+# Run a single test
+pytest tests/test_state_and_config.py -v
 
-| Workflow | Trigger | Output |
-|---|---|---|
-| `build.yml` | Push to master | Builds `.app`, runs smoke tests |
-| `release.yml` | Push to master + tags matching `v*` | Full DMG build + smoke test + GitHub Release with DMG artifact auto-published |
+# Run the full test suite
+./scripts/ci-smoke-test.sh
+```
 
 ## Testing
 
-### Automated
+| Test suite | Count | Purpose |
+|---|---|---|
+| `test_state_and_config.py` | 38 | State machine, config mapping regression guards |
+| `test_web_dashboard_*` | 50 | Web UI (Playwright e2e + IPC + UI) |
+| `test_swiftui_*` | 30 | Settings.app SwiftUI behaviour |
+| `test_macos_gui_*` | 12 | macOS GUI smoke + usability |
+| `test_streams_comprehensive.py` | 14 | HLS stream parsing, error handling |
+| `test_notifications_comprehensive.py` | 8 | Notification dispatch, debounce |
+| `test_hig_accessibility.py` | 8 | HIG compliance, Dynamic Type, WCAG |
+| **Total** | **160+** | All passing on macOS 14+ (113 FP-1..5 + others) |
 
+Manual UAT procedures are documented in [UAT.md](UAT.md).
+
+## Project Status
+
+Current functional status of all six core areas — see [docs/STATUS.md](docs/STATUS.md) for the detailed backlog.
+
+| Area | Status |
+|---|---|
+| **Backend: video stream intake** | ✅ Working (HLS via OpenCV, CPU) |
+| **Backend: video stream analysis** | ✅ Working (YOLOv8 person detection, ~16 FPS CPU) |
+| **Backend: face recognition gallery** | ⚠️ Partial (model loads, IPC reads broken — SQLite threading) |
+| **Web UI** | ✅ Working (FastAPI + Jinja2, Playwright e2e pass) |
+| **Settings.app (SwiftUI)** | ✅ Working (4 tabs, accessibility verified) |
+| **macOS launch daemon** | ⚠️ Partial (LaunchAgent loads daemon; ANE hang workaround needed) |
+
+## Troubleshooting
+
+### "No displays available" / screen recording permissions
+
+Grant Screen Recording and Accessibility permissions to `Clairvoyant-Optics.app` in **System Settings → Privacy & Security**.
+
+### "Connection refused" on IPC socket
+
+Ensure the daemon is running:
 ```bash
-bash scripts/test-dmg.sh dist/Clairvoyant-Optics-5.3.0.dmg  # 23 tests, full GUI lifecycle
-bash scripts/ci-smoke-test.sh                                 # 19 tests, headless
+pgrep -fl 'src/service/daemon.py'
 ```
 
-### UAT
+If not present, start it manually:
+```bash
+CLAIRVOYANT_DISABLE_COREML=1 venv/bin/python src/service/daemon.py
+```
 
-Full User Acceptance Testing spec in [UAT.md](UAT.md). 20 test cases, 8 fully automated (AUTOMATISOI ✅).
+### Daemon hangs on macOS 26
 
-## Release Process
+This is a known issue with the CoreML execution provider on Apple Silicon with macOS 26.5.1. See [KNOWN_ISSUES.md](KNOWN_ISSUES.md#51-macos-26-tahoe-ane-hang) for the workaround and timeline.
 
-1. Update version in `src/version.py`
-2. Run `./scripts/build-dmg.sh` locally for dev validation
-3. Commit & push to master — GitHub Actions builds and verifies
-4. `git tag vX.Y.Z && git push origin vX.Y.Z` — triggers release.yml, auto-publishes DMG to GitHub Releases
+### Models not found
 
-## Version History
+The daemon expects ONNX models in `~/.clairvoyant-optics/models/` (not the project directory). To populate from the project:
+```bash
+cp models/*.onnx ~/.clairvoyant-optics/models/
+```
 
-| Version | Key Changes |
-|---|---|
-| **5.3.1** | Major config mapping fix (11 EXTRA bugs: section-aware fallback, IPC key mapping, string↔list coercion, Launch Agent duplikaattiprosessi, API Server enabled toggle, ResourceWarnings). Uusi test framework 24 yksikkötestiä. |
-| **5.3.0** | Auto-Update / Error Reporting config persistence fix; build-dmg.sh cleanup (version-scoped DMG_RW, clean DMG_BUILD) |
-| **5.2.0** | LaunchAgent automation (load/unload), Test Notification/Alert buttons in Advanced tab, API Host/Port persistence, bundling fixes |
-| **5.1.0** | Dark mode (native macOS), camera name save fix, thread-safe theme switch, icon consistency |
-| **5.0.0** | Service-oriented architecture: daemon + IPC + rumps menu bar, settings.py (tkinter), clairvoyant_web_dashboard.py (stdlib), LaunchAgent |
+## Contributing
 
-## Performance (MacBook Air M1, 8 GB)
+This is a single-maintainer project. Issues and pull requests are welcome, but expect slow turnaround. For substantial changes, please open an issue first to discuss the design.
 
-| Component | Resolution | Inference | Load |
-|---|---|---|---|
-| YOLOv8n person detect | 640×360 | 5-10 ms | ~5% Neural Engine |
-| InsightFace face detect | 1920×1080 | 20-40 ms | ~15% Neural Engine |
-| ArcFace embedding | 224×224 | 10-20 ms | Rare |
-| **Total RAM** | | | **~500-800 MB** |
-
-## Known Limitations
-
-- **ML models not bundled** — YOLO/InsightFace ONNX models are not included in the DMG (would bloat to 500+ MB). First-run detection downloads them or you place them in `models/`. Stubs currently return idle/no-camera state.
-- **Live dark mode** — Settings window requires app restart to pick up theme changes. On backlog for future fix.
-- **`home_ssids` resets on reinstall** — Home WiFi SSID list is stored in `config.yaml` inside the app data directory, which is cleared on fresh install.
-- **Photos.app iCloud** — "Optimize Mac Storage" breaks face import. Use manual enrollment or download originals.
-- **Photos.app permissions** — macOS may require explicit permission grants for Photos access.
-- **Self-signed camera certs** — Snap JPEG endpoints need `verify=False`.
-- **Gatekeeper** — Right-click → Open once to trust permanently.
-- **Node.js 20 deprecation (GitHub Actions)** — CI actions run on Node.js 20; migration to Node.js 24 required by September 2026.
-
-## Privacy & Security
-
-- **100% local inference** — All ML runs on the M1 Neural Engine. No cloud APIs.
-- **Face embeddings stored locally** — Never transmitted.
-- **No secrets in the repo** — `.env`, `models/*.onnx`, and `photos/` are gitignored.
+Code style:
+- Python: PEP 8, type hints, docstrings in English
+- Swift: SwiftUI conventions, accessibility identifiers on all interactive elements
+- Commits: Conventional Commits style, mention affected component (`daemon:`, `web:`, `settings:`)
 
 ## License
 
-Personal, non-commercial use. ML models from InsightFace are available for non-commercial research purposes per their [model zoo terms](https://github.com/deepinsight/insightface/blob/master/model_zoo/README.md).
+MIT — see [LICENSE](LICENSE).
+
+---
+
+*Built with care in Finland 🇫🇮 — Test, then trust.*

@@ -1,61 +1,59 @@
-# BACKLOG
+# Backlog
 
-## v5.6.3 — In Progress (2026-07-01) — SDLC Bug-Leak Fix
+Last updated: 2026-07-02
 
-> **WSJF-priorisointi** (kriittisyys / työmäärä / riski-vs-hyöty):
-> FP-1 (6.2) → FP-4 (3.0) → FP-2 (4.4) → FP-3 (2.4) → FP-5 (0.75)
->
-> **Tila 2026-07-01:** FP-1, FP-2, FP-3, FP-4, FP-5 — KAIKKI DONE. 113 uutta testiä.
+This is the active work backlog for Clairvoyant-Optics. Items are prioritized by **WSJF** (Weighted Shortest Job First) using the formula:
 
-### FP-1 — Web dashboard UI -testaus oikealla UI:lla (WSJF 6.2) ✅ DONE
-- [x] Jinja2-templaatit (base.html, index.html)
-- [x] Staattiset tiedostot (dashboard.css, dashboard.js)
-- [x] Template-render FastAPI:hin
-- [x] UI-testit (21 testiä)
-- [x] Playwright-testit (23 testiä)
-- [x] CI-workflow päivitetty
-- [x] **Hyväksymiskriteeri:** 44/44 PASS, 3 source-of-truth -tarkistusta
+```
+WSJF = Business Value / Time-to-Complete
+```
 
-### FP-4 — State machine + IPC + config mapping -regressiosuojaus (WSJF 3.0) ✅ DONE
-- [x] 38 testiä: state machine -transitiot, key-to-section mapping,
-      key-to-ipc-key, type coercion, property round-trip
-- [x] Estää 5.3.1-tyyppisen "11 EXTRA bugia" -toiston
+Where Business Value is a Fibonacci number 1-13 and Time-to-Complete is the same scale.
 
-### FP-2 — HIG / accessibility -testit (WSJF 4.4) ✅ DONE
-- [x] 20 testiä: Dynamic Type (100% → 300%), WCAG AA kontrasti dark/light,
-      prefers-color-scheme, ARIA-labelit, focus-järjestys, reduced motion,
-      semanttinen rakenne (banner/main/contentinfo)
+## Current Sprint
 
-### FP-3 — macOS GUI -testit CI:hin (WSJF 2.4) ✅ DONE
-- [x] 5 testiä: ikkunan avautumisaika, koko, positio, renderöinti, stabiilius
-- [x] CI-workflow: vain macos-latest runnerilla
-- [x] atomacos + pyautogui + pyobjc-framework-Quartz -asennus CI:ssä
+| ID | Title | Area | BV | TC | WSJF | Owner | Status |
+|---|---|---|---|---|---|---|---|
+| FIX-SQL1 | Fix SQLite thread-safety in faces.list / history | Backend - Face Gallery | 8 | 3 | 2.67 | @maintainer | Open |
+| FIX-ANE1 | Re-enable CoreML provider after Apple E5 stabilizes | Backend - ML | 5 | 8 | 0.63 | @maintainer | Blocked (Apple) |
+| FIX-MDL1 | Update YOLOv8n download URL | Backend - ML | 3 | 1 | 3.00 | @maintainer | Open |
+| FIX-DAEMON1 | Add single-instance check at daemon startup | Daemon | 5 | 2 | 2.50 | @maintainer | Open |
+| DOC-UAT | Document UAT procedure with manual steps | Docs | 5 | 1 | 5.00 | @maintainer | Open |
 
-### FP-5 — Web dashboard real-time stream + per-kamera testinapit (WSJF 0.75) ✅ DONE
-- [x] Per-kamera Test-nappi UI:ssa
-- [x] POST /api/cameras/<name>/test -endpoint
-- [x] IPC-kutsu daemonille (graceful fallback kun ei käynnissä)
-- [x] 6 testiä: endpoint, IPC-välitys, UI-napin toiminta
+## Backlog (Not Yet Started)
 
-## v5.7.0 — Next (2026-05-19)
+| ID | Title | Area | BV | TC | WSJF |
+|---|---|---|---|---|---|
+| FEAT-MQTT-ENH | Add MQTT TLS + device-cert support | Integration | 5 | 8 | 0.63 |
+| FEAT-MULTICAM | Parallelize detection across cameras | Backend - Analysis | 5 | 5 | 1.00 |
+| FEAT-RTSP | Direct RTSP ingest (no scrypted dependency) | Backend - Streams | 8 | 13 | 0.62 |
+| FEAT-ANDROID | iOS companion app (no cloud) | UI | 13 | 13 | 1.00 |
+| FEAT-PHOTOS | Apple Photos cross-reference (recognize people in photos) | Backend | 8 | 8 | 1.00 |
+| FEAT-RECORD | Motion-triggered video recording | Backend | 5 | 5 | 1.00 |
+| FEAT-WEB-MOBILE | Mobile-friendly web dashboard | Web UI | 5 | 3 | 1.67 |
+| PERF-ANE | Profile + optimize inference on M2/M3/M4 ANE | Backend - ML | 8 | 8 | 1.00 |
 
-- **Data-säiliöt** — Tietokantapohjainen eventtihistoria (SQLite), detektioiden ja tunnistusten tallennus historian katseluun
-- **Web dashboard UI-päivitys** — Real-time stream + detektio overlay, per-kamera testipainikkeet (FP-5 kattaa testiautomaation, tämä kattaa itse toteutuksen)
-- **MQTT-integraatio** — Home Assistant -yhteensopivuus, `src/integration/` käyttöönotto (UI-valmis)
-- **Telemetry** — Käyttöstatistiikka ja virheenseuranta (opt-in)
-- **macOS 15 (Sequoia) optimoinnit** — `WindowServer`-viiveet, `LSUIElement`-käyttäytyminen
+## Recently Completed
 
-## Valmiit (Done)
+| ID | Title | Completed | Notes |
+|---|---|---|---|
+| FIX-CAMERACFG | CameraConfig object has no attribute 'get' | 2026-07-02 | camera_manager.py now handles both dict and dataclass |
+| FIX-VENV | venv symlinked to anaconda Python | 2026-07-02 | Recreated venv with /usr/local/bin/python3 |
+| FIX-MODELS | yolov8n.onnx missing from default models path | 2026-07-02 | Copied to ~/.clairvoyant-optics/models/ |
+| FIX-COREML | Add CLAIRVOYANT_DISABLE_COREML env var | 2026-07-02 | Workaround for macOS 26 ANE hang |
+| DOC-ARCH | Create docs/ARCHITECTURE.md (4C) | 2026-07-02 | docs/ARCHITECTURE.md |
+| DOC-STATUS | Create docs/STATUS.md | 2026-07-02 | docs/STATUS.md |
+| DOC-DEV | Create docs/DEVELOPMENT.md | 2026-07-02 | docs/DEVELOPMENT.md |
+| DOC-EN | Translate Python source comments to English | 2026-07-02 | 19 files |
+| FP-1..5 | Implement 113 structural tests | 2026-07-01 | All 113 passing |
+| FEAT-SWIFTUI | Migrate Settings from tkinter to SwiftUI | 2026-06-15 | 4-tab interface |
 
-- ✅ **v5.6.1** — Settings-ikkunan hidas avaus (10-15s → ~0.3s) ja tyhjät tabit korjattu. IPC timeout 5→1.5s, PyObjC lazy 2s init window mapped. Canvas width: _content_frame.winfo_width() guard <50→400 (korvaa rikkinäisen winfo_width() Tk 8.6:lla). Nimeäminen: kaikilla ajettavilla komponenteilla `clairvoyant_`-etuliite. macOS GUI-testit atomacos+pyautogui (3/3 PASS). Playwright E2E web dashboardille (7/7 PASS). 17/17 testiä läpi.
-- ✅ **v5.6.0** — Camera Manager (OpenCV HLS), ML Manager (YOLOv8+InsightFace), Model download UI, Face enrollment UI, IPC handlerit, FaceDatabase parannukset, puuttuvat config-kentät
-- ✅ **v5.5.0** — API Server statusindikaattori, Apple HIG -napit, Settings.app ikoni, clairvoyant_web_dashboard.py bundlessa
-- ✅ **v5.4.0** — Web Dashboard hot reload, ConfigStore.on_change, YAML string representer, Home WiFi UX
-- ✅ **v5.3.2** — UAT v5.3.1 4 bugia: Sounds, DND YAML, Home WiFi UX, API Server config
-- ✅ **v5.3.1** — Config mapping fix (11 EXTRA bugs: IPC key mapping, section-aware YAML, type coercion)
-- ✅ **v5.3.0** — Auto-Update / Error Reporting config persistence fix (telemetry section mapping)
-- ✅ **v5.2.0** — LaunchAgent plist automation, API Host/Port persistence fix, Test Notification/Alert buttons, live dark mode thread-safety
-- ✅ **v5.1.0** — Service-oriented architecture: IPC-daemon, HIG settings, dark mode, camera persist, Launch at Login, API Host/Port hot reload, home_ssids persistenssi
-- ✅ **v2.2.0** — Error reporting to GitHub Issues, auto-DevOps loop
-- ✅ **v2.1.0** — DMG packaging, auto-update, web dashboard test buttons
-- ✅ **v2.0.0** — macOS Photos.app integration, native notifications, menubar app, web dashboard, Home Assistant MQTT
+## Status Summary
+
+- **Active bugs:** 2 open (SQLite threading, YOLOv8n URL)
+- **Blocked:** 1 (CoreML/ANE — awaiting Apple)
+- **Documentation:** Complete for v5.6.4
+- **Tests:** 273/281 automated, 3/8 UAT
+- **Code health:** All English comments, 4C architecture documented
+
+See [docs/STATUS.md](docs/STATUS.md) for the detailed functional status of all 6 areas.

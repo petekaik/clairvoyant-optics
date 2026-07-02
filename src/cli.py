@@ -1,4 +1,4 @@
-"""CLI-komennot — sovelluksen käynnistys, hallinta ja konfigurointi."""
+"""CLI commands — application start, control and configuration."""
 
 import argparse
 import logging
@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None):
 
 
 def _cmd_start(args):
-    """Käynnistä koko putki + webview-ikkuna + menubar."""
+    """Start the full pipeline + webview window + menubar."""
     from src.config import load_config
     from src.utils import setup_logging
 
@@ -116,7 +116,7 @@ def _cmd_start(args):
 
 
 def _cmd_enroll(args):
-    """Rekisteröi henkilö kuvahakemistosta."""
+    """Enroll a person from an image directory."""
     from src.config import load_config
     from src.utils import setup_logging
 

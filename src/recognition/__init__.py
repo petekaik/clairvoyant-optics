@@ -1,4 +1,4 @@
-"""Kasvojentunnistus — moduulin julkinen API."""
+"""Face recognition — module public API."""
 
 from .face_recognizer import FaceRecognizer, FaceDatabase
 

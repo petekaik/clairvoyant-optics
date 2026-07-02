@@ -31,9 +31,16 @@ class CameraManager:
             return
         self._running = True
         for cam_cfg in self._cameras_config:
-            name = cam_cfg.get("name", "unnamed")
-            stream_url = cam_cfg.get("stream_url", "")
-            if not stream_url or not cam_cfg.get("enabled", True):
+            # Support both dict (legacy) and dataclass (CameraConfig) inputs
+            if isinstance(cam_cfg, dict):
+                name = cam_cfg.get("name", "unnamed")
+                stream_url = cam_cfg.get("stream_url", "")
+                enabled = cam_cfg.get("enabled", True)
+            else:
+                name = getattr(cam_cfg, "name", "unnamed")
+                stream_url = getattr(cam_cfg, "stream_url", "")
+                enabled = getattr(cam_cfg, "enabled", True)
+            if not stream_url or not enabled:
                 logger.info(f"[{name}] Skipped (no URL or disabled)")
                 continue
             reader = HLSStreamReader(

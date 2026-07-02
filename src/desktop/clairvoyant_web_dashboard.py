@@ -63,7 +63,7 @@ _STATIC_DIR = Path(__file__).resolve().parent.parent / "web" / "static"
 
 
 def _get_jinja_env():
-    """Luo Jinja2-ympäristö template-hakemistosta. Lazy-import."""
+    """Create a Jinja2 environment from the template directory. Lazy-import."""
     try:
         from jinja2 import Environment, FileSystemLoader, select_autoescape
         return Environment(
@@ -351,7 +351,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.write(b"Not Found")
 
     def _send_static(self, rel_path: str) -> bool:
-        """Tarjoile staattinen tiedosto polun alta. Palauttaa True jos löytyi."""
+        """Serve a static file from a path. Returns True if found."""
         # Estä path traversal
         if ".." in rel_path or rel_path.startswith("/"):
             return False
@@ -359,7 +359,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         try:
             full.relative_to(_STATIC_DIR.resolve())
         except ValueError:
-            return False  # yritti karata hakemiston ulkopuolelle
+            return False  # attempted to escape the document root
         if not full.is_file():
             return False
         # MIME-tyypin päättely
@@ -382,7 +382,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        # Staattiset tiedostot: /static/<polku>
+        # Static files: /static/<path>
         if self.path.startswith("/static/"):
             rel = self.path[len("/static/"):]
             if not self._send_static(rel):
