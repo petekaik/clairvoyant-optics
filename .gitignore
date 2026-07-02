@@ -59,3 +59,4 @@ photos/
 # Runtime data (SQLite DB)
 data/
 
+src/macos/ClairvoyantSettings/.build/

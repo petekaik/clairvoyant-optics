@@ -7,7 +7,6 @@ import Combine
 class ConfigStore: ObservableObject {
     @Published var config: [String: Any] = [:]
     @Published var cameras: [[String: Any]] = []
-    @Published var connected = false
     @Published var lastError: String? = nil
 
     let ipc = IPCClient()
@@ -20,21 +19,20 @@ class ConfigStore: ObservableObject {
         configDir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".clairvoyant-optics")
         configFile = configDir.appendingPathComponent("config.yaml")
-        Task { await load() }
+        loadTask = Task { await load() }
     }
 
+    var connected: Bool { ipc.status == .connected }
+
     func load() async {
-        var cfg: [String: Any] = [:]
         if let result = await ipc.call(method: "config.get") {
-            connected = true
-            cfg = flatten(daemonConfig: result)
+            config = flatten(daemonConfig: result)
+            lastError = nil
         } else {
-            connected = false
-            cfg = loadYAMLDirectly()
-            lastError = await ipc.lastError ?? "daemon unreachable"
+            config = loadYAMLDirectly()
+            lastError = ipc.lastError ?? "daemon unreachable"
         }
-        config = cfg
-        cameras = cfg["cameras"] as? [[String: Any]] ?? []
+        cameras = config["cameras"] as? [[String: Any]] ?? []
     }
 
     func set(section: String, key: String, value: Any) {
@@ -46,14 +44,13 @@ class ConfigStore: ObservableObject {
             if let result = await ipc.call(method: "config.set", params: [
                 "section": section, "key": key, "value": valueToSend
             ]) {
-                connected = true
                 if let ok = result["ok"] as? Bool, ok {
                     await load()
                     return
                 }
             }
-            connected = false
             fallbackSave(section: section, key: key, value: valueToSend)
+            await load()
         }
     }
 
@@ -66,16 +63,35 @@ class ConfigStore: ObservableObject {
             if let result = await ipc.call(method: "config.set", params: [
                 "section": "cameras", "key": "cameras", "value": cameras
             ]) {
-                connected = true
-                if let ok = result["ok"] as? Bool, ok { return }
+                if let ok = result["ok"] as? Bool, ok {
+                    await load()
+                    return
+                }
             }
-            connected = false
             fallbackSaveCameras(cameras)
+            await load()
         }
     }
 
     func reload() {
         Task { await load() }
+    }
+
+    func resetToDefaults() {
+        let defaults = defaultYAML()
+        saveTask?.cancel()
+        saveTask = Task {
+            if let result = await ipc.call(method: "config.set", params: [
+                "section": "general", "key": "reset", "value": true
+            ]) {
+                if let ok = result["ok"] as? Bool, ok {
+                    await load()
+                    return
+                }
+            }
+            fallbackWriteYAML(defaults)
+            await load()
+        }
     }
 
     // MARK: - Fallback YAML
@@ -89,15 +105,23 @@ class ConfigStore: ObservableObject {
 
     private func fallbackSave(section: String, key: String, value: Any) {
         var yaml = (try? parseYAML(String(contentsOf: configFile, encoding: .utf8))) ?? [:]
-        var sec = yaml[section] as? [String: Any] ?? [:]
-        sec[key] = value
-        yaml[section] = sec
+        if section == "cameras" {
+            yaml[section] = value
+        } else {
+            var sec = yaml[section] as? [String: Any] ?? [:]
+            sec[key] = value
+            yaml[section] = sec
+        }
         writeYAML(yaml)
     }
 
     private func fallbackSaveCameras(_ cameras: [[String: Any]]) {
         var yaml = (try? parseYAML(String(contentsOf: configFile, encoding: .utf8))) ?? [:]
         yaml["cameras"] = cameras
+        writeYAML(yaml)
+    }
+
+    private func fallbackWriteYAML(_ yaml: [String: Any]) {
         writeYAML(yaml)
     }
 
@@ -130,12 +154,35 @@ class ConfigStore: ObservableObject {
         ]
     }
 
+    private func defaultYAML() -> [String: Any] {
+        return [
+            "general": ["log_level": "INFO", "launch_at_login": false],
+            "web": ["enabled": true, "host": "127.0.0.1", "port": 8765],
+            "notifications": [
+                "enabled": true,
+                "notify_on_family": true,
+                "notify_on_unknown": true,
+                "sound_family": "default",
+                "sound_alert": "alarm",
+                "dnd_start": "",
+                "dnd_end": "",
+            ],
+            "battery": ["home_ssids": []],
+            "telemetry": ["auto_update": false, "error_reporting": false],
+            "cameras": [],
+        ]
+    }
+
     private func flatten(daemonConfig raw: [String: Any]) -> [String: Any] {
         var cfg = defaults()
         for (section, data) in raw {
+            if section == "cameras", let list = data as? [[String: Any]] {
+                cfg["cameras"] = list
+                continue
+            }
             guard let dict = data as? [String: Any] else {
-                if section == "cameras", let list = data as? [[String: Any]] {
-                    cfg["cameras"] = list
+                if section == "cameras" {
+                    cfg["cameras"] = data
                 }
                 continue
             }
@@ -150,6 +197,8 @@ class ConfigStore: ObservableObject {
                     else { cfg[k] = v }
                 } else if section == "battery", k == "home_ssids", let list = v as? [String] {
                     cfg["home_ssids"] = list.joined(separator: ", ")
+                } else if section == "battery" {
+                    cfg[k] = v
                 } else {
                     cfg["\(prefix)\(k)"] = v
                 }

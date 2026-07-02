@@ -10,7 +10,7 @@ struct GeneralTab: View {
 
     var body: some View {
         Form {
-            Section(header: Text("API").font(.headline).foregroundStyle(.primary)) {
+            Section {
                 HStack {
                     Text("Host:")
                         .frame(width: 80, alignment: .trailing)
@@ -28,27 +28,28 @@ struct GeneralTab: View {
                         set: { store.set(section: "web", key: "enabled", value: $0) }
                     ))
                 }
+            } header: {
+                SectionHeader(title: "API")
             }
 
-            Section(header: Text("Startup").font(.headline).foregroundStyle(.primary)) {
+            Section {
                 Toggle("Launch at Login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { store.set(section: "general", key: "launch_at_login", value: $0) }
+            } header: {
+                SectionHeader(title: "Startup")
             }
 
-            Section(header: Text("Logging").font(.headline).foregroundStyle(.primary)) {
+            Section {
                 Picker("Log Level:", selection: $logLevel) {
                     ForEach(logLevels, id: \.self) { level in Text(level) }
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: logLevel) { store.set(section: "general", key: "log_level", value: $0) }
-            }
-
-            if let err = store.lastError {
-                Text("Daemon: \(err)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            } header: {
+                SectionHeader(title: "Logging")
             }
         }
+        .padding()
         .onAppear(perform: syncFromStore)
         .task {
             for await _ in store.$config.values {

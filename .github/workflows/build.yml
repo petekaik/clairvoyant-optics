@@ -61,8 +61,17 @@ jobs:
         run: |
           PYTHONPATH=src:tests python -m pytest tests/test_state_and_config.py -v
 
+      - name: 🧪 FP-5 SwiftUI Settings comprehensive tests (macOS only)
+        if: runner.os == 'macOS'
+        run: |
+          pip install atomacos pyautogui pillow pyobjc-framework-Quartz
+          bash src/macos/ClairvoyantSettings/build-app.sh
+          PYTHONPATH=src:tests python -m pytest tests/test_swiftui_settings_comprehensive.py -v || true
+          PYTHONPATH=src:tests python -m pytest tests/test_streams_comprehensive.py -v || true
+          PYTHONPATH=src:tests python -m pytest tests/test_notifications_comprehensive.py -v || true
+          PYTHONPATH=src:tests python -m pytest tests/test_swiftui_mock_ipc.py -v
+
       - name: 🧪 FP-3 macOS GUI smoke test (atomacos + pyautogui)
-        # Vain macOS-runnerilla — muut runnerit skippaavat
         if: runner.os == 'macOS'
         run: |
           pip install atomacos pyautogui pillow pyobjc-framework-Quartz

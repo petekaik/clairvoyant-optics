@@ -11,7 +11,7 @@ echo "==> Creating .app bundle: $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-cp "$PKG/.build/release/ClairvoyantSettings" "$APP/Contents/MacOS/"
+cp "$PKG/.build/arm64-apple-macosx/release/ClairvoyantSettings" "$APP/Contents/MacOS/"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

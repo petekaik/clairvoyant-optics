@@ -19,9 +19,15 @@ struct SettingsView: View {
                 .environmentObject(store)
         }
         .padding()
-        .frame(minWidth: 720, minHeight: 480)
-        .background(Theme.background)
+        .frame(minWidth: 800, minHeight: 550)
+        .background(Color(.windowBackgroundColor))
         .foregroundStyle(.primary)
         .onAppear { store.reload() }
+        .overlay(alignment: .bottomLeading) {
+            StatusIndicator()
+                .environmentObject(store)
+                .padding([.leading, .bottom], 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
