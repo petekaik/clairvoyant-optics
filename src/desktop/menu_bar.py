@@ -22,6 +22,14 @@ try:
 except ImportError:
     rumps = None
 
+# Set process name to "Clairvoyant-Optics" instead of "Python" for proper menu-bar visibility
+# Use PyObjC (bundled with macOS Python) — no extra dependency needed.
+try:
+    from Foundation import NSProcessInfo
+    NSProcessInfo.processInfo().setProcessName_("Clairvoyant-Optics")
+except Exception:
+    pass
+
 try:
     from src.version import VERSION
 except ImportError:
@@ -35,10 +43,13 @@ IS_BUNDLED = getattr(sys, "frozen", False) or (
 CONFIG_DIR = Path.home() / ".clairvoyant-optics"
 
 if IS_BUNDLED:
-    BUNDLE_DIR = Path(__file__).resolve().parent
-    BUNDLE_CONTENTS = BUNDLE_DIR.parent
-    ASSETS = BUNDLE_DIR
-    SETTINGS_APP = BUNDLE_DIR / "Settings.app"
+    # Path(__file__) is .../Resources/lib/python3.12/src/desktop/menu_bar.py
+    # We need to navigate up to .../Resources/ to find assets/ and Settings.app
+    RESOURCES = Path(__file__).resolve().parent.parent.parent.parent
+    BUNDLE_DIR = RESOURCES
+    BUNDLE_CONTENTS = RESOURCES.parent
+    ASSETS = RESOURCES / "assets"
+    SETTINGS_APP = RESOURCES / "Settings.app"
 else:
     PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
     ASSETS = PROJECT_ROOT / "assets"
@@ -77,30 +88,14 @@ class ClairvoyantApp(rumps.App):
         self._status_item = rumps.MenuItem("● Disconnected")
         self.menu.add(self._status_item)
 
-        # Camera submenu
+        # Pipeline state submenu (live counts)
         self._cameras_menu = rumps.MenuItem("Cameras")
         self.menu.add(self._cameras_menu)
 
         self.menu.add(rumps.separator)
 
-        # Start / Stop
-        self._start_item = rumps.MenuItem("▶ Start")
-        self._start_item.set_callback(self._on_start)
-        self.menu.add(self._start_item)
-
-        self._stop_item = rumps.MenuItem("⏸ Stop")
-        self._stop_item.set_callback(self._on_stop)
-        self.menu.add(self._stop_item)
-
-        self.menu.add(rumps.separator)
-
-        # Settings
-        settings = rumps.MenuItem("Settings…", key="s")
-        settings.set_callback(self._on_settings)
-        self.menu.add(settings)
-
-        # Web Dashboard
-        web = rumps.MenuItem("Web Dashboard")
+        # Web Dashboard - opens the WebUI in default browser
+        web = rumps.MenuItem("Open Web Dashboard", key="w")
         web.set_callback(self._on_web)
         self.menu.add(web)
 
@@ -141,11 +136,10 @@ class ClairvoyantApp(rumps.App):
         import subprocess
 
         if IS_BUNDLED:
-            # Bundle mode: daemon.py is at Resources/lib/python3.12/src/service/daemon.py
-            bundle_resources = Path(__file__).resolve().parent
+            # __file__ = .../Resources/lib/python3.12/src/desktop/menu_bar.py
+            # We need: .../Resources/ as the base
+            bundle_resources = Path(__file__).resolve().parent.parent.parent.parent
             daemon_script = bundle_resources / "lib" / "python3.12" / "src" / "service" / "daemon.py"
-            python_bin = bundle_resources / "lib" / "python3.12" / ".Python"  # not directly executable
-            # Use the bundled Python framework binary (matches the .app's MacOS/clairvoyantd)
             python_bin = bundle_resources.parent / "MacOS" / "clairvoyantd"
         else:
             daemon_script = PROJECT_ROOT / "src" / "service" / "daemon.py"
@@ -157,7 +151,7 @@ class ClairvoyantApp(rumps.App):
         # Build environment: PYTHONPATH, PYTHONHOME, disable CoreML on macOS 26
         env = os.environ.copy()
         if IS_BUNDLED:
-            bundle_resources = Path(__file__).resolve().parent
+            bundle_resources = Path(__file__).resolve().parent.parent.parent.parent
             env["PYTHONPATH"] = f"{bundle_resources}/lib/python3.12:{bundle_resources}/lib/python3.12/site-packages"
             env["PYTHONHOME"] = str(bundle_resources)
             env["CLAIRVOYANT_DISABLE_COREML"] = "1"
@@ -258,67 +252,32 @@ class ClairvoyantApp(rumps.App):
         else:
             self._cameras_menu.add(rumps.MenuItem("  (no cameras)"))
 
-        # Start/Stop enabled state
-        self._start_item.set_callback(None if state == "running" else self._on_start)
-        self._stop_item.set_callback(None if state in ("idle", "stopped", "error", "disconnected") else self._on_stop)
-
-        # Icon color (rumps doesn't support dynamic icon color natively,
-        # but we could swap icon files. For v5.0: text in menu is enough.)
-
     # ── Actions ─────────────────────────────────────────────────────
 
-    def _on_start(self, sender):
-        resp = self._ipc.call("start")
-        if "error" in resp:
-            rumps.notification(
-                title="Clairvoyant-Optics",
-                subtitle="Start failed",
-                message=resp["error"].get("message", "Unknown error"),
-            )
-
-    def _on_stop(self, sender):
-        resp = self._ipc.call("stop")
-        if "error" in resp:
-            rumps.notification(
-                title="Clairvoyant-Optics",
-                subtitle="Stop failed",
-                message=resp["error"].get("message", "Unknown error"),
-            )
-
-    def _on_settings(self, sender):
-        """Open Settings.app (GUI for config)."""
-        if IS_BUNDLED and SETTINGS_APP and SETTINGS_APP.exists():
-            import subprocess
-            # Open the bundled SwiftUI Settings.app
-            subprocess.run(["open", str(SETTINGS_APP)], check=False)
-        else:
-            # Dev mode: run settings.py directly
-            import subprocess
-            settings_script = PROJECT_ROOT / "src" / "desktop" / "settings.py"
-            if settings_script.exists():
-                subprocess.Popen(
-                    [sys.executable, str(settings_script)],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-            else:
-                rumps.notification(
-                    title="Clairvoyant-Optics",
-                    subtitle="Settings not available",
-                    message="Settings.app or settings.py not found",
-                )
-
     def _on_web(self, sender):
-        """Open web dashboard in browser."""
-        cfg_resp = self._ipc.call("config.get", {"section": "web"})
-        host = "127.0.0.1"
-        port = 8765
-        if "result" in cfg_resp and cfg_resp["result"]:
-            host = cfg_resp["result"].get("host", host)
-            port = cfg_resp["result"].get("port", port)
-        url = f"http://{host}:{port}"
+        """Open the WebUI in the default browser. Spawns the web server first if needed."""
         import subprocess
+
+        # Read web host/port from config (or use defaults)
+        host, port = "127.0.0.1", 8765
+        try:
+            import yaml
+            with open(CONFIG_DIR / "config.yaml") as f:
+                cfg = yaml.safe_load(f) or {}
+            web_cfg = cfg.get("web", {}) or {}
+            host = web_cfg.get("host", host)
+            port = web_cfg.get("port", port)
+        except Exception:
+            pass
+
+        url = f"http://{host}:{port}"
+
+        # Try to ensure the web server is running by asking the daemon to start it
+        try:
+            self._ipc.call("web_start", timeout=2)
+        except Exception:
+            pass
+
         subprocess.run(["open", url], check=False)
 
     def _on_quit(self, sender):
@@ -328,6 +287,11 @@ class ClairvoyantApp(rumps.App):
         import subprocess
         try:
             subprocess.run(["pkill", "-f", "daemon.py"], timeout=3, check=False)
+        except Exception:
+            pass
+        # Remove webui pidfile
+        try:
+            (CONFIG_DIR / "webui.pid").unlink(missing_ok=True)
         except Exception:
             pass
         rumps.quit_application()

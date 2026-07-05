@@ -49,6 +49,7 @@ logs/
 htmlcov/
 UAT.md
 TEST_RESULTS.md
+tests/reports/
 
 # Hermes
 .hermes/
@@ -58,5 +59,11 @@ photos/
 
 # Runtime data (SQLite DB)
 data/
+faces.db
+faces.db-*
 
-src/macos/ClairvoyantSettings/.build/
+# v5.7+ arkisto (vanhat SwiftUI + testit)
+.archive/
+
+# Broken venv symlinks (transient)
+venv.broken.*/

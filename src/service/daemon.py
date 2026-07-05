@@ -188,17 +188,17 @@ def _enroll_face_image(orchestrator, params: dict) -> dict:
     camera = params.get("camera", "")
 
     if not name:
-        return {"error": {"message": "name required"}}
+        return {"ok": False, "message": "name required"}
     if not image_b64:
-        return {"error": {"message": "image (base64) required"}}
+        return {"ok": False, "message": "image (base64) required"}
 
     try:
         image_bytes = base64.b64decode(image_b64)
     except Exception as e:
-        return {"error": {"message": f"invalid base64 image data: {e}"}}
+        return {"ok": False, "message": f"invalid base64 image data: {e}"}
 
     if not orchestrator.ml_manager or not orchestrator.ml_manager.face_recognizer:
-        return {"error": {"message": "face recognizer not initialized"}}
+        return {"ok": False, "message": "face recognizer not initialized"}
 
     try:
         result = orchestrator.ml_manager.face_recognizer.enroll_from_image_bytes(
@@ -212,10 +212,10 @@ def _enroll_face_image(orchestrator, params: dict) -> dict:
                 f"(samples={result.get('samples')}, "
                 f"detection_conf={result.get('detection_confidence')})"
             )
-        return {"result": result}
+        return result
     except Exception as e:
         log.exception(f"face.enroll_image failed for '{name}'")
-        return {"error": {"message": str(e)}}
+        return {"ok": False, "message": str(e)}
 
 
 def setup_logging(log_level: str = "INFO"):
@@ -378,16 +378,16 @@ def _build_ipc_methods(config_store: ConfigStore, orchestrator: Orchestrator) ->
     def faces_delete(params: dict) -> dict:
         name = params.get("name")
         if not name:
-            return {"error": {"message": "Missing face name"}}
-        
+            return {"ok": False, "message": "Missing face name"}
+
         # Face DB is managed by MLManager, check if available
         if orchestrator.ml_manager and orchestrator.ml_manager.face_db:
             success = orchestrator.ml_manager.face_db.delete_face(name)
             if success:
-                return {"result": {"deleted": name}}
+                return {"ok": True, "deleted": name}
             else:
-                return {"error": {"message": f"Failed to delete face '{name}'"}}
-        return {"error": {"message": "Face database not available"}}
+                return {"ok": False, "message": f"Failed to delete face '{name}'"}
+        return {"ok": False, "message": "Face database not available"}
 
     def history(params: dict) -> dict:
         limit = params.get("limit", 50)

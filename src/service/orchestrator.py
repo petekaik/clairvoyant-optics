@@ -97,10 +97,36 @@ class Orchestrator:
 
     def get_status(self) -> dict:
         """Return full pipeline status as dict (for IPC)."""
+        from datetime import datetime
+        from src import version as _version
+
         with self._lock:
             s = self._state
+            # Faces enrolled (from MLManager if available)
+            faces = []
+            if self.ml_manager and self.ml_manager.face_db:
+                try:
+                    faces = [
+                        {"name": f["name"], "samples": f.get("samples", 1)}
+                        for f in self.ml_manager.face_db.get_all_faces()
+                    ]
+                except Exception:
+                    pass
+            # Detections today count
+            detections_today = 0
+            if self.ml_manager and self.ml_manager.face_db:
+                try:
+                    today = datetime.now().strftime("%Y-%m-%d")
+                    row = self.ml_manager.face_db._conn.execute(
+                        "SELECT COUNT(*) FROM detections WHERE detected_at >= ?",
+                        (today,),
+                    ).fetchone()
+                    detections_today = row[0] if row else 0
+                except Exception:
+                    pass
             return {
                 "state": s.state,
+                "version": _version.VERSION,
                 "cameras": {
                     name: {
                         "name": cs.name,
@@ -110,6 +136,8 @@ class Orchestrator:
                     }
                     for name, cs in s.cameras.items()
                 },
+                "faces": faces,
+                "detections_today": detections_today,
                 "active_detections": s.active_detections,
                 "last_detection": {
                     "camera": s.last_detection.camera,

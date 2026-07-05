@@ -5,6 +5,79 @@ All notable changes to Clairvoyant-Optics.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.8.0] — 2026-07-05
+
+### Changed
+- **UI architecture: single-page WebUI replaces SwiftUI Settings.app.** The
+  SwiftUI build pipeline (Xcode, SwiftPM, SwiftUI compilation) is removed
+  from the project. All configuration and management is now done through
+  the WebUI served at `http://127.0.0.1:8765` by `clairvoyant_web_dashboard.py`.
+- **`menu_bar.py` simplified.** The Status / Start / Stop / Settings menu
+  items are removed. The menu now contains only: live status indicator,
+  camera list, "Open Web Dashboard", and Quit.
+- **WebUI redesigned as a single-page application.** Five tabs (Status,
+  Faces, Cameras, Config, Notifications) implemented in vanilla HTML/CSS/JS
+  (no framework, no build step). The UI talks to the daemon over IPC and
+  edits `~/.clairvoyant-optics/config.yaml` directly via the new
+  `GET /api/config` and `POST /api/config` endpoints.
+
+### Added
+- **WebUI endpoints (HTTP → IPC bridge):**
+  - `GET /api/status` — pipeline state, cameras, faces, optimizer, today count
+  - `GET /api/faces`, `POST /api/faces/enroll`, `POST /api/faces/delete`
+  - `GET /api/cameras`, `POST /api/snapshot/{name}`
+  - `GET /api/history?limit=N`
+  - `GET /api/config`, `POST /api/config` (set key or replace section)
+  - `POST /api/pipeline/start`, `POST /api/pipeline/stop`
+  - `POST /api/notifications/test` (family/alert via `osascript`)
+  - `GET /health` — `{ok, version}` smoke check
+- **WebUI features:**
+  - Status dashboard: pipeline state badge, uptime, last detection,
+    power & network, system summary, recent detections
+  - Faces gallery: list + upload sample image (file picker)
+  - Cameras: list + add new camera (name, stream URL, snap URL)
+  - Config editor: detection thresholds, power optimization, notifications,
+    MQTT, telemetry, web server — all editable in the browser
+  - Notifications: test family match / stranger alert per camera
+  - Tab persistence via URL hash (`#faces`, `#cameras`, ...)
+- **Comprehensive test suite** (`tests/test_webui_comprehensive.py`):
+  37 tests covering all HTTP endpoints, HTML structure, error handling,
+  config round-trip, and graceful daemon-unreachable behavior. Runs in
+  ~16 s without any browser dependency.
+- **Orchestrator.get_status()** now returns `version`, `faces`, and
+  `detections_today` so the WebUI can render a complete dashboard without
+  a second IPC round-trip.
+- **Daemon IPC error contract normalized** — handlers return
+  `{ok: bool, message: str}` instead of `{error: {message: str}}` so the
+  HTTP layer can surface clear success/failure.
+
+### Removed
+- **SwiftUI Settings.app** (`src/macos/ClairvoyantSettings/`) and its
+  related tests (`test_uat_peekaboo.py`, `test_swiftui_settings*.py`)
+  moved to `.archive/v5.7/`. The Xcode build pipeline, Apple HIG audit
+  tests, and macOS native window code are no longer required.
+- **`src/macos/web_server.py`** (FastAPI) replaced by the stdlib-based
+  `clairvoyant_web_dashboard.py`.
+- **Settings.app LaunchAgent / bundled bundle plumbing** (SwiftUI
+  Settings.app was bundled under `Resources/Settings.app` of the .app).
+- **`src/web/templates/`** and **`src/web/static/``** (Jinja2 templates
+  for the old web UI) removed; UI is now inlined in the Python source.
+
+### Fixed
+- `face_recognizer.enroll_from_image_bytes` now returns the same shape
+  the rest of the pipeline expects (no double-wrapped `result` envelope).
+- Web dashboard correctly handles the daemon's `error: null` placeholder
+  in status responses (no more `error: "None"` in the UI).
+
+### Notes
+- The `clairvoyantd` LaunchAgent is still the production startup path.
+  `menu_bar.py` can be run manually (or via the .app bundle) for a
+  status-only menubar indicator.
+- The CoreML workaround (`CLAIRVOYANT_DISABLE_COREML=1`) is still
+  required on macOS 26.x — see `KNOWN_ISSUES.md` (ANE-1).
+- The unified menu-bar `.app` (LSUIElement limitation) is unchanged from
+  v5.7.1; the WebUI is the primary management surface.
+
 ## [5.7.1] — 2026-07-02
 
 ### Fixed
