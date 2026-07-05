@@ -25,10 +25,9 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.service.config_store import ConfigStore, CONFIG_DIR, CameraConfig
 from src.service.ipc_server import IPCServer
 from src.service.orchestrator import Orchestrator
+from src.version import VERSION  # single source of truth (src/version.py)
 
 logger = logging.getLogger("clairvoyantd")
-
-VERSION = "5.7.1"
 
 
 _web_proc: subprocess.Popen | None = None
