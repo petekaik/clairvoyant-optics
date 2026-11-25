@@ -96,7 +96,7 @@ echo "   ✅ Settings.app wrapper created"
 # ── Fix missing @rpath dylibs ─────────────────────────────────
 
 FW="$APP/Contents/Frameworks"
-PROJ_VENV_LIB="$PROJECT_ROOT/venv/lib/python3.11"
+PROJ_VENV_LIB="$PROJECT_ROOT/venv/lib/python3.12"
 
 echo "🔍 Scanning for missing @rpath libraries..."
 REQUIRED_LIBS=$(
@@ -138,8 +138,8 @@ echo "✅ Signed"
 # ── Copy osxphotos to bundle ─────────────────────────────────
 
 echo "📦 Copying osxphotos to bundle..."
-# Use hardcoded path since osxphotos is in system Python
-OSXPHOTOS_PATH="/opt/anaconda3/lib/python3.11/site-packages/osxphotos"
+# osxphotos is installed in the project venv (uv pip install -r requirements.txt)
+OSXPHOTOS_PATH="$PROJECT_ROOT/venv/lib/python3.12/site-packages/osxphotos"
 if [ -d "$OSXPHOTOS_PATH" ]; then
     echo "   Found osxphotos at: $OSXPHOTOS_PATH"
     # Copy osxphotos to bundle

@@ -1,6 +1,6 @@
 # Backlog
 
-Last updated: 2026-07-02
+Last updated: 2026-07-06
 
 This is the active work backlog for Clairvoyant-Optics. Items are prioritized by **WSJF** (Weighted Shortest Job First) using the formula:
 
@@ -9,6 +9,19 @@ WSJF = Business Value / Time-to-Complete
 ```
 
 Where Business Value is a Fibonacci number 1-13 and Time-to-Complete is the same scale.
+
+## Needs Investigation (Read First)
+
+| ID | Title | Area | Status |
+|---|---|---|---|
+| **INV-ROSETTA** | Apple ends Intel/Rosetta support in future macOS. Our bundle currently relies on the **system** Python 3.12 (`/Library/Frameworks/Python.framework/Versions/3.12`) which is a **universal** (x86_64+arm64) binary running under Rosetta on Apple Silicon. See https://support.apple.com/en-us/102527. Need to: (a) check whether macOS 27+ still ships the universal Python; (b) if not, embed a self-built arm64-only Python in the bundle (~15MB dylib) instead of relying on the system one; (c) verify the `onnxruntime` and `cv2` wheels are arm64-native (or rebuild them from source — they currently come from PyPI as universal wheels). Related to FIX-ANE1 and bundle size (BACKLOG PERF-BUNDLE-SIZE). | Architecture | **Open** |
+| **INV-PIPELINE-LAUNCH** | Application doesn't actually start when double-clicked. `open` triggers `Clairvoyant-Optics` (main launcher), which spawns `clairvoyantd` via `nohup`. The `nohup` invocation does NOT inherit the parent's `cd $BUNDLE/Resources`, so the daemon starts with `cwd=/` and Python's source-tree detection misfires on the bundled `numpy/`. Suspected fixes: (a) use a subshell `(cd ... ; nohup ...)` so cwd is preserved; (b) or `setsid`; (c) or strip `conftest.py` from bundled numpy (already done, but didn't help); (d) or embed Python as a fully-bundled framework so we don't share stdlib with the system. | Daemon | **Open — blocks FP-2 release** |
+| **INV-BUNDLE-SIZE** | Bundle is 600MB, target 140MB. Currently 402MB site-packages (cv2 98M, scipy 70M, onnxruntime 68M, onnx 67M, numpy 45M) + 198MB models. Need to: (a) move face-recognition models (`w600k_r50.onnx` 166M, `det_10g.onnx` 17M) to first-run download; (b) replace scipy with a thin compatibility shim (insightface uses ~3 functions); (c) switch to `opencv-python-headless` (~50MB saving); (d) consider `numpy` 2.x is no longer smaller — accept 1.26.x; (e) consider embedded Python means we don't need to ship 922MB stdlib. | Build | **Open** |
+| **INV-MAIN-LAUNCHER** | `Clairvoyant-Optics` (main launcher) calls `clairvoyantd` AND `webui` separately, but the user expects one click to start the daemon + open browser. Currently: (a) main launcher calls `clairvoyantd` (no web_start), (b) browser opens at port 8765 but web server never started → Connection Refused. Need to: add IPC `web_start` call after spawning daemon. | Daemon | **Open** |
+| **INV-LAZY-LOAD** | Bundle is 600MB because we ship all ext libraries + 195MB of ONNX models inside `.app/Contents/Resources/`. **Goal:** ship a ~50MB core installer that downloads ext on first use (like HuggingFace `transformers` + accelerate pattern). **Sub-items:** (a) implement `ModelStore` class with first-run download from insightface mirror + ultralytics GitHub; (b) move `cv2` (97MB), `scipy` (67MB), `onnxruntime` (67MB), `onnx` (36MB incl. 22MB test data — strip!), `PIL` (12MB), `insightface` (1MB) to on-demand pip-install into a venv; (c) drop `onnx/backend/test/*` (22MB) immediately; (d) add `models.prefetch` IPC endpoint + progress bar in WebUI; (e) keep daemon startup <2s even when no models downloaded yet. Network speed: 526MB/s to HF, 980MB/s to GitHub — so 560MB downloads in 1-3s on home broadband. **See docs/LAZY_LOAD_PLAN.md for full analysis.** | Build | **Open** |
+| **INV-LANG-SWITCH** | User asked to analyze non-Python language options for potential size/perf wins. Analysis done in docs/LAZY_LOAD_PLAN.md §"Language Alternative Analysis". **Summary:** 5 options evaluated (A: keep Python, B: Swift core + Py ML, C: Rust core + Py ML, D: Go core + Py ML, E: Zig core + Py ML). **Recommendation: Option A (embedded Python + lazy load) first** — gets bundle to 50MB with 0 lines rewritten. **Defer B-E** (Swift/Rust/Go/Zig core rewrites) to a separate milestone only if Rosetta support is killed within 12 months OR if we want to push core below 10MB. The 4-12 week rewrite cost has no immediate user benefit. | Architecture | **Open — Recommendation documented** |
+
+
 
 ## Current Sprint
 

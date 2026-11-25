@@ -136,6 +136,27 @@ pkill -9 -f 'src/service/daemon.py'
 
 ---
 
+### INV-ROSETTA: Apple to end Intel/Rosetta support (2026-07-06)
+
+**Source:** https://support.apple.com/en-us/102527
+
+**Impact:** Our bundle relies on the **system** Python 3.12 (`/Library/Frameworks/Python.framework/Versions/3.12`) which is a **universal** (x86_64+arm64) Mach-O binary. On Apple Silicon, this runs under Rosetta (or its replacement). Apple has confirmed Rosetta support will end in a future version of macOS. If/when that happens:
+- System Python 3.12 may no longer ship a universal binary (or may be removed)
+- The bundle will fail to launch with `Bad CPU type in executable`
+- The user sees nothing on double-click
+
+**Action needed:**
+1. Check if macOS 27+ still ships the universal Python (TODO)
+2. Embed a self-built arm64-only Python framework in the bundle (PyInstaller-style ~15-20MB dylib, only what we actually use)
+3. Verify `onnxruntime` and `cv2` wheels are arm64-native (currently universal from PyPI, which is fine on M-series but adds size)
+4. Once Python is embedded, stdlib can be trimmed (922MB → ~50MB) which also solves INV-BUNDLE-SIZE
+
+**Workaround today:** Apple has not yet deprecated Rosetta in current macOS 26.x. Bundle continues to work. This is a **future-proofing** task.
+
+**Related:** See `BACKLOG.md` INV-ROSETTA, INV-BUNDLE-SIZE.
+
+---
+
 ### ✓ RES-4: FP-1..5 testing gaps (2026-07-01)
 
 **Was:** 113 missing tests across 5 functional areas (web UI, HIG, macOS GUI, state machine, dashboard IPC).
