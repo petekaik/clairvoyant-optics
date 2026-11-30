@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clairvoyant-Optics · Your digital eye for macOS</title>
+<meta name="description" content="A 100% local, Apple Silicon native surveillance and family recognition system: YOLOv8 person detection, ArcFace recognition and native macOS notifications, with no cloud and no telemetry.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f3ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1522" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Clairvoyant-Optics · Your digital eye for macOS">
+<meta property="og:description" content="A 100% local, Apple Silicon native surveillance and family recognition system. No cloud, no telemetry, no video ever leaves your Mac.">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=Martian+Mono:wdth,wght@75..112,300..700&family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&display=swap">
+<style>
+@view-transition { navigation: auto; }
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(oklch(96.5% .014 85), oklch(18% .028 258));
+  --card:  light-dark(oklch(99% .006 85),   oklch(22.5% .03 258));
+  --ink:   light-dark(oklch(22% .05 262),   oklch(94% .012 85));
+  --muted: light-dark(oklch(43% .04 262),   oklch(76% .03 255));
+  --rule:  light-dark(oklch(82% .022 85),   oklch(34% .03 258));
+  --grid:  light-dark(oklch(91% .016 85),   oklch(25% .03 258));
+  --signal: light-dark(oklch(52% .2 33),    oklch(82% .16 82));
+  --on-signal: light-dark(#fff, oklch(18% .03 258));
+  --board-bg: oklch(16% .03 258);
+  --board-ink: oklch(92% .02 85);
+  --board-dim: oklch(72% .03 255);
+  --board-amber: oklch(82% .16 82);
+  --display: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 400 1.125rem/1.55 var(--serif); font-optical-sizing: auto;
+  padding: env(safe-area-inset-top) max(1.25rem, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(1.25rem, env(safe-area-inset-left));
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px);
+  background-size: 100% 2.5rem; background-attachment: local;
+}
+main, footer { max-width: 76rem; margin-inline: auto; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .2em; }
+a:hover { color: var(--signal); }
+:focus-visible { outline: 3px solid var(--signal); outline-offset: 3px; border-radius: 2px; }
+.skip { position: absolute; left: -999px; top: .5rem; background: var(--ink); color: var(--paper); padding: .6rem 1rem; z-index: 10; font: 600 .8rem var(--mono); }
+.skip:focus { left: .5rem; }
+.mono { font: 500 .72rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+
+section { margin-block: clamp(3.5rem, 9vw, 7rem); counter-increment: sec; }
+main { counter-reset: sec; }
+section > h2 {
+  font: 500 clamp(2rem, 1.2rem + 3.4vw, 3.4rem)/1.05 var(--display); letter-spacing: -.02em; margin: 0 0 1rem;
+  display: grid; gap: .6rem; text-wrap: balance;
+}
+section > h2::before {
+  content: "Part " counter(sec, decimal-leading-zero); font: 500 .72rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--signal); display: flex; align-items: center; gap: .8rem;
+  background: linear-gradient(var(--rule), var(--rule)) right center / calc(100% - 0px) 1px no-repeat;
+}
+.lede { max-width: 46rem; color: var(--muted); text-wrap: pretty; margin: 0 0 1.75rem; }
+.flow { max-width: 46rem; margin: 0 0 1.25rem; text-wrap: pretty; }
+.flow strong { font-weight: 600; }
+
+/* hero */
+.hero { padding-top: clamp(1.5rem, 5vw, 3.5rem); display: grid; gap: 2.5rem; }
+.topbar { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; color: var(--muted); border-bottom: 1px solid var(--ink); padding-bottom: .6rem; }
+.topbar b { color: var(--ink); font-weight: 600; }
+.hero h1 { font: 600 clamp(3.2rem, 1rem + 11vw, 8.5rem)/.92 var(--display); letter-spacing: -.035em; margin: 0 0 1.5rem; }
+.hero h1 em { font-style: normal; font-weight: 300; color: var(--signal); }
+.hero p.intro { font-size: clamp(1.2rem, 1rem + .8vw, 1.5rem); line-height: 1.4; max-width: 34rem; margin: 0 0 1.75rem; text-wrap: pretty; }
+.cta { display: flex; flex-wrap: wrap; gap: .6rem; }
+.cta a { font: 500 .78rem/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; text-decoration: none; border: 1px solid var(--ink); padding: .85rem 1.1rem; min-height: 2.75rem; display: inline-flex; align-items: center; gap: .6rem; transition: background .15s, color .15s; }
+.cta a:first-child { background: var(--ink); color: var(--paper); }
+.cta a:first-child::after { content: "→"; }
+.cta a:hover { background: var(--signal); border-color: var(--signal); color: var(--on-signal); }
+@media (width >= 60rem) { .hero { grid-template-columns: 1.25fr 1fr; align-items: end; column-gap: 4rem; } .topbar { grid-column: 1 / -1; } }
+
+/* measurement board */
+.board { background: var(--board-bg); color: var(--board-ink); padding: 1.1rem 1.25rem 1.25rem; border-radius: 3px; box-shadow: 0 1px 0 oklch(100% 0 0 / .08) inset, 0 20px 40px -24px oklch(10% .05 258 / .6); font-family: var(--mono); }
+.board-h { display: flex; justify-content: space-between; gap: 1rem; color: var(--board-dim); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; padding-bottom: .8rem; border-bottom: 1px dashed oklch(40% .03 258); }
+.board dl { margin: 0; }
+.board dl > div { display: grid; grid-template-columns: 6.5rem 1fr; gap: .75rem; padding-block: .7rem; border-bottom: 1px solid oklch(26% .03 258); align-items: baseline; }
+.board dl > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.board dt { font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--board-dim); }
+.board dd { margin: 0; font-size: .8rem; line-height: 1.5; color: var(--board-amber); font-weight: 500; letter-spacing: .01em; }
+.board dd b { color: var(--board-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.chip { display: inline-block; font: 600 .62rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; padding: .22rem .45rem; border: 1px solid currentColor; margin-left: .4rem; vertical-align: .08em; }
+.board .src { display: block; margin-top: .25rem; font-size: .62rem; letter-spacing: .1em; text-transform: uppercase; color: var(--board-dim); font-weight: 500; }
+.board a.src { text-decoration: underline; }
+.board a:focus-visible { outline-color: var(--board-amber); }
+@media (prefers-reduced-motion: no-preference) {
+  .board dl > div { animation: flipin .6s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i) * 90ms + 150ms); transform-origin: 50% 0; }
+  @keyframes flipin { from { opacity: 0; transform: perspective(400px) rotateX(-70deg); } }
+}
+
+/* quick start */
+.quick { margin-top: 1.75rem; max-width: 34rem; }
+.quick p { margin: 0 0 .5rem; color: var(--muted); }
+pre { margin: 0; background: var(--card); border: 1px solid var(--rule); border-radius: 3px; padding: .9rem 1rem; overflow-x: auto; }
+pre code { font: 400 .78rem/1.6 var(--mono); letter-spacing: .01em; }
+
+/* footer */
+footer { margin-block: 5rem 3rem; border-top: 2px solid var(--ink); padding-top: 1rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem 2rem; color: var(--muted); font: 500 .72rem/1.5 var(--mono); letter-spacing: .04em; }
+footer a { color: var(--ink); }
+
+@media print {
+  body { background: #fff; color: #000; }
+  .board { background: #fff; color: #000; border: 1px solid #000; box-shadow: none; }
+  .board * { color: #000 !important; }
+}
+</style>
+<script data-goatcounter="https://petekaik.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<main id="main">
+  <header class="hero">
+    <div class="topbar mono"><span><b>Clairvoyant-Optics</b> · FOSS · Apple Silicon</span><span><a href="https://gitpages.morgeweb.com/">petekaik · portfolio</a></span></div>
+    <div>
+      <h1>Your digital<br><em>eye for macOS</em></h1>
+      <p class="intro">A 100% local, Apple Silicon native surveillance and family recognition system. No cloud, no telemetry, and no video ever leaves your Mac.</p>
+      <nav class="cta" aria-label="Links">
+        <a href="https://github.com/petekaik/clairvoyant-optics">GitHub repository</a>
+        <a href="#quick-start">Quick start</a>
+        <a href="https://gitpages.morgeweb.com/">Portfolio</a>
+      </nav>
+      <div class="quick" id="quick-start">
+        <p class="mono">Quick start · macOS 14+ · Apple Silicon</p>
+        <pre><code>git clone https://github.com/petekaik/clairvoyant-optics.git
+cd clairvoyant-optics
+/usr/local/bin/python3 -m venv venv
+./venv/bin/python -m pip install -r requirements.txt
+./venv/bin/python src/service/daemon.py</code></pre>
+      </div>
+    </div>
+    <aside class="board" aria-label="Key points">
+      <div class="board-h"><span>What it does</span><span>at a glance</span></div>
+      <dl>
+        <div style="--i:0"><dt>Local</dt><dd><b>100% on-device</b>: no cloud, no telemetry, no remote API calls.</dd></div>
+        <div style="--i:1"><dt>Native</dt><dd><b>Apple Silicon</b>: YOLOv8n person detection and ArcFace recognition on the ANE or CPU.</dd></div>
+        <div style="--i:2"><dt>UIs</dt><dd><b>Menu bar</b>, SwiftUI Settings and a web dashboard, thin IPC clients of one daemon.</dd></div>
+        <div style="--i:3"><dt>Battery</dt><dd><b>Suspends on battery</b>, runs full speed on home WiFi.</dd></div>
+        <div style="--i:4"><dt>Alerts</dt><dd><b>Native notifications</b> with debounce and Do Not Disturb.</dd></div>
+      </dl>
+    </aside>
+  </header>
+</main>
+<footer>
+  <span>Clairvoyant-Optics · <a href="https://github.com/petekaik/clairvoyant-optics">GitHub</a> · <a href="https://gitpages.morgeweb.com/">Portfolio</a></span>
+  <span>Local by design · MIT licensed</span>
+  <span>Visits counted by <a href="https://www.goatcounter.com/">GoatCounter</a>, no cookies</span>
+</footer>
+</body>
+</html>
