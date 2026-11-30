@@ -358,11 +358,11 @@ tr:last-child td { border-bottom: none; }
       </div>
       <div>
         <label>Stream URL (HLS .m3u8)</label>
-        <input id="cam-stream" placeholder="http://192.168.1.20:8888/etupiha/index.m3u8">
+        <input id="cam-stream" placeholder="http://192.0.2.20:8888/etupiha/index.m3u8">
       </div>
       <div>
         <label>Snap URL (JPEG)</label>
-        <input id="cam-snap" placeholder="http://192.168.1.131/snap.jpeg">
+        <input id="cam-snap" placeholder="http://192.0.2.131/snap.jpeg">
       </div>
     </div>
     <button class="btn" id="cam-add">Add Camera</button>
@@ -455,7 +455,7 @@ tr:last-child td { border-bottom: none; }
     <div class="row-fields">
       <div>
         <label>Broker</label>
-        <input id="cfg-mqtt-broker" placeholder="192.168.1.50">
+        <input id="cfg-mqtt-broker" placeholder="192.0.2.50">
       </div>
       <div>
         <label>Port</label>
@@ -901,7 +901,7 @@ document.getElementById('cfg-mqtt-save').onclick = async () => {
       broker: document.getElementById('cfg-mqtt-broker').value,
       port: parseInt(document.getElementById('cfg-mqtt-port').value),
       username: document.getElementById('cfg-mqtt-user').value,
-      password: document.getElementById('cfg-mqtt-pass').value,
+      password: document.getElementById('cfg-mqtt-pass').value,  // secretscan:ignore (reads the form field)
       topic_prefix: document.getElementById('cfg-mqtt-topic').value,
       enabled: document.getElementById('t-mqtt-enabled').classList.contains('on'),
     }});

@@ -20,7 +20,7 @@ def mock_ipc_call(method, params=None):
                 "dnd_end": "07:00",
             },
             "cameras": [
-                {"name": "etupiha", "stream_url": "http://192.168.1.100/hls/stream.m3u8", "snap_url": "", "enabled": True},
+                {"name": "etupiha", "stream_url": "http://192.0.2.100/hls/stream.m3u8", "snap_url": "", "enabled": True},
             ],
         }
     if method == "cameras.list":

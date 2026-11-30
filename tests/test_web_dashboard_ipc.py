@@ -188,8 +188,8 @@ def test_camera_test_button_in_ui(browser, dashboard_url):
             content_type="application/json",
             body=json.dumps({
                 "cameras": [
-                    {"name": "etupiha", "stream_url": "http://192.168.1.10/hls", "connected": True},
-                    {"name": "takapiha", "stream_url": "http://192.168.1.11/hls", "connected": False},
+                    {"name": "etupiha", "stream_url": "http://192.0.2.10/hls", "connected": True},
+                    {"name": "takapiha", "stream_url": "http://192.0.2.11/hls", "connected": False},
                 ]
             }),
         )

@@ -36,7 +36,7 @@ This document tracks the current status and backlog for the six core functional 
 ### What's working
 
 - HLS stream connection via OpenCV `VideoCapture(..., CAP_FFMPEG)`
-- Both Etupiha (192.168.1.20:8888/etupiha/index.m3u8) and Takapiha (192.168.1.20:8888/takapiha/index.m3u8) connect and decode
+- Both Etupiha (192.0.2.20:8888/etupiha/index.m3u8) and Takapiha (192.0.2.20:8888/takapiha/index.m3u8) connect and decode
 - Decode rate: 1451 FPS (Etupiha) / 890 FPS (Takapiha) on M1 CPU
 - Per-camera reconnect logic with exponential backoff (max 10 retries, base delay 2.0s)
 - Frame buffer (deque, maxlen=1) for low-latency access
