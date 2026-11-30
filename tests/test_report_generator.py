@@ -198,9 +198,9 @@ def _capture_screenshots() -> tuple[list, float | None]:
                 status=200, content_type="application/json",
                 body=json.dumps({
                     "cameras": [
-                        {"name": "etupiha", "stream_url": "http://192.168.1.10/hls", "connected": True},
-                        {"name": "takapiha", "stream_url": "http://192.168.1.11/hls", "connected": True},
-                        {"name": "sivupiha", "stream_url": "http://192.168.1.12/hls", "connected": False},
+                        {"name": "etupiha", "stream_url": "http://192.0.2.10/hls", "connected": True},
+                        {"name": "takapiha", "stream_url": "http://192.0.2.11/hls", "connected": True},
+                        {"name": "sivupiha", "stream_url": "http://192.0.2.12/hls", "connected": False},
                     ]
                 }),
             ))

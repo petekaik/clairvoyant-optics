@@ -37,8 +37,8 @@ general:
 
 cameras:
   # - name: etupiha
-  #   stream_url: http://192.168.1.100:8080/hls/stream.m3u8
-  #   snap_url: http://192.168.1.100:8080/snap.jpg
+  #   stream_url: http://192.0.2.100:8080/hls/stream.m3u8
+  #   snap_url: http://192.0.2.100:8080/snap.jpg
   #   enabled: true
 
 detection:

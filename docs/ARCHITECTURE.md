@@ -99,7 +99,7 @@ This document describes the architecture of Clairvoyant-Optics v5.6.x using the 
 
 | Endpoint | Purpose | Auth |
 |---|---|---|
-| `http://192.168.1.20:8888/<name>/index.m3u8` | HLS streams from scrypted/mediamtx | Network-local |
+| `http://192.0.2.20:8888/<name>/index.m3u8` | HLS streams from scrypted/mediamtx | Network-local |
 | `https://<camera-ip>/snap.jpeg` | On-demand snapshot endpoint | Self-signed cert, network-local |
 | `http://127.0.0.1:8765/` | Web dashboard (optional) | Localhost only |
 

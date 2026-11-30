@@ -134,7 +134,7 @@ echo '{"id":1,"method":"status","params":{}}' | nc -U ~/.clairvoyant-optics/ipc.
 python3 -c "
 import socket, json
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-s.connect('/Users/petekaik/.clairvoyant-optics/ipc.sock')
+s.connect('os.path.expanduser("~/.clairvoyant-optics")/ipc.sock')
 s.sendall(b'{\"id\":1,\"method\":\"ping\",\"params\":{}}\n')
 print(s.recv(4096).decode())
 "
@@ -219,8 +219,8 @@ Example config addition:
 ```yaml
 cameras:
   - name: Garage
-    stream_url: http://192.168.1.50:8888/garage/index.m3u8
-    snap_url: https://192.168.1.50/snap.jpeg
+    stream_url: http://192.0.2.50:8888/garage/index.m3u8
+    snap_url: https://192.0.2.50/snap.jpeg
     enabled: true
 ```
 
@@ -318,7 +318,7 @@ stats.sort_stats('cumulative').print_stats(20)
 import cProfile, time
 import cv2
 
-cap = cv2.VideoCapture('http://192.168.1.20:8888/etupiha/index.m3u8')
+cap = cv2.VideoCapture('http://192.0.2.20:8888/etupiha/index.m3u8')
 t0 = time.time()
 n = 0
 while time.time() - t0 < 5:
