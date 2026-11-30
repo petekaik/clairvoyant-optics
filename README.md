@@ -127,12 +127,12 @@ general:
 
 cameras:
   - name: FrontYard
-    stream_url: http://192.168.1.20:8888/frontyard/index.m3u8
-    snap_url: https://192.168.1.131/snap.jpeg
+    stream_url: http://nvr.example.lan:8888/frontyard/index.m3u8
+    snap_url: https://192.0.2.11/snap.jpeg
     enabled: true
   - name: BackYard
-    stream_url: http://192.168.1.20:8888/backyard/index.m3u8
-    snap_url: https://192.168.1.125/snap.jpeg
+    stream_url: http://nvr.example.lan:8888/backyard/index.m3u8
+    snap_url: https://192.0.2.12/snap.jpeg
     enabled: true
 
 detection:
