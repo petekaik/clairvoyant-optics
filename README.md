@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-113%2B%20passing-brightgreen.svg)](TEST_RESULTS.md)
 
-Clairvoyant-Optics monitors IP cameras on your local network, detects people using YOLOv8, recognizes family members using ArcFace embeddings, and dispatches native macOS notifications — all on-device, with no video ever leaving your Mac.
+Clairvoyant-Optics monitors IP cameras on your local network, detects people using YOLOv8, recognizes family members using ArcFace embeddings, and dispatches native macOS notifications, all on-device, with no video ever leaving your Mac.
 
 ---
 
@@ -32,13 +32,13 @@ Clairvoyant-Optics monitors IP cameras on your local network, detects people usi
 
 ## Highlights
 
-- **100% local processing** — no cloud, no telemetry, no remote API calls
-- **Apple Silicon native** — uses ANE/CPU for ML inference (YOLOv8n + ArcFace)
-- **Multiple UIs** — Menu bar (rumps), Apple HIG Settings window (SwiftUI), Web dashboard
-- **Service-oriented architecture** — daemon as single source of truth, UIs are thin IPC clients
-- **Battery-aware** — automatically suspends on battery, full speed on home WiFi
-- **Notifications** — native macOS Notification Center with debounce and DND
-- **Test coverage** — 113+ tests including Playwright e2e, AX accessibility, GUI smoke
+- **100% local processing**: no cloud, no telemetry, no remote API calls
+- **Apple Silicon native**: uses ANE/CPU for ML inference (YOLOv8n + ArcFace)
+- **Multiple UIs**: Menu bar (rumps), Apple HIG Settings window (SwiftUI), Web dashboard
+- **Service-oriented architecture**: daemon as single source of truth, UIs are thin IPC clients
+- **Battery-aware**: automatically suspends on battery, full speed on home WiFi
+- **Notifications**: native macOS Notification Center with debounce and DND
+- **Test coverage**: 113+ tests including Playwright e2e, AX accessibility, GUI smoke
 
 ## Demo
 
@@ -114,7 +114,7 @@ cd docker
 docker compose up -d
 ```
 
-> ⚠️ Docker is not the primary deployment target — the daemon is designed for native macOS operation. Docker is provided for headless testing only.
+> ⚠️ Docker is not the primary deployment target. The daemon is designed for native macOS operation. Docker is provided for headless testing only.
 
 ## Configuration
 
@@ -127,12 +127,12 @@ general:
 
 cameras:
   - name: FrontYard
-    stream_url: http://192.168.1.20:8888/frontyard/index.m3u8
-    snap_url: https://192.168.1.131/snap.jpeg
+    stream_url: http://nvr.example.lan:8888/frontyard/index.m3u8
+    snap_url: https://192.0.2.11/snap.jpeg
     enabled: true
   - name: BackYard
-    stream_url: http://192.168.1.20:8888/backyard/index.m3u8
-    snap_url: https://192.168.1.125/snap.jpeg
+    stream_url: http://nvr.example.lan:8888/backyard/index.m3u8
+    snap_url: https://192.0.2.12/snap.jpeg
     enabled: true
 
 detection:
@@ -237,13 +237,13 @@ Manual UAT procedures are documented in [UAT.md](UAT.md).
 
 ## Project Status
 
-Current functional status of all six core areas — see [docs/STATUS.md](docs/STATUS.md) for the detailed backlog.
+Current functional status of all six core areas. See [docs/STATUS.md](docs/STATUS.md) for the detailed backlog.
 
 | Area | Status |
 |---|---|
 | **Backend: video stream intake** | ✅ Working (HLS via OpenCV, CPU) |
 | **Backend: video stream analysis** | ✅ Working (YOLOv8 person detection, ~16 FPS CPU) |
-| **Backend: face recognition gallery** | ⚠️ Partial (model loads, IPC reads broken — SQLite threading) |
+| **Backend: face recognition gallery** | ⚠️ Partial (model loads, IPC reads broken: SQLite threading) |
 | **Web UI** | ✅ Working (FastAPI + Jinja2, Playwright e2e pass) |
 | **Settings.app (SwiftUI)** | ✅ Working (4 tabs, accessibility verified) |
 | **macOS launch daemon** | ⚠️ Partial (LaunchAgent loads daemon; ANE hang workaround needed) |
@@ -288,8 +288,8 @@ Code style:
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 ---
 
-*Built with care in Finland 🇫🇮 — Test, then trust.*
+*Built with care in Finland 🇫🇮. Test, then trust.*
